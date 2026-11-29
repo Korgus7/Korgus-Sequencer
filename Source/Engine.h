@@ -332,6 +332,10 @@ private:
     juce::CriticalSection clockOutLock;
     std::atomic<int> syncMode { 0 };
     double clkPhase = 0; int clkLastState = 0;
+    int preRollLeft = 0;   // Korgus vedie MPC: Korgus zacne o oneskorenie MPC neskor, nech zvuk MPC sedi
+public:
+    std::atomic<double> clockLeadMs { 0.0 };
+private:
     double inLastTick = 0, inIntSum = 0; int inIntN = 0; double inLastBpm = 0;
     void clockPush (uint8_t st, int spp, double atMs)
     {

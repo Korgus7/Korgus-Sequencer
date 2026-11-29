@@ -1321,6 +1321,7 @@ juce::WebBrowserComponent::Options MainView::makeOptions()
                                     sp->emit ("mpcPinged", o);
                                 });
                             })
+        .withEventListener ("mpcClockLead", [this] (const juce::var& v) { engine.clockLeadMs.store (juce::jlimit (0.0, 400.0, (double) v.getProperty ("ms", 0.0))); })
         .withEventListener ("mpcLatency",  [this] (const juce::var& v) { engine.setMpcLatency ((double) v.getProperty ("ms", 0.0)); })
         .withEventListener ("drumOutMap",  [this] (const juce::var& v)
                             {

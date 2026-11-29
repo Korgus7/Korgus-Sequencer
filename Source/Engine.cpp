@@ -217,9 +217,9 @@ void Engine::setNoteOut (const juce::String& outId)
 void Engine::pushNoteOut (const juce::MidiBuffer& mb, int n, int ch, bool drum, const juce::MidiBuffer& skip)
 {
     if (! noteOutOn.load()) return;
-    // nota zaznie z MPC o mpcLatMs neskor - poslat ju o tolko skor (najskor hned)
+    // noty stopy MPC su uz posunute dopredu o oneskorenie MPC (SongParse) - poslat hned, s presnym casom v bloku
     const double t0 = juce::Time::getMillisecondCounterHiRes();
-    const double now = t0 + outLatSec * 1000.0 - mpcLatMs.load();
+    const double now = t0 - mpcLatMs.load();
     for (const auto meta : mb)
     {
         auto m = meta.getMessage();
@@ -1078,6 +1078,7 @@ void Engine::process (const float* const* in, int numIn, float* const* out, int 
             clockPush (0xf2, (int) std::lround (pos), nowMs);
             clockPush (pos < 0.5 ? 0xfa : 0xfb, 0, nowMs + startOffset * 1000.0 / sampleRate);
             clkPhase = 0;
+            if (clockLeadMs.load() > 0.0) preRollLeft = (int) ((clockLeadMs.load() * 0.001 + outLatSec.load()) * sampleRate);
         }
         if (st != playing && clkLastState == playing) clockPush (0xfc, 0, nowMs);
         clkLastState = st;
@@ -1091,6 +1092,11 @@ void Engine::process (const float* const* in, int numIn, float* const* out, int 
         }
     }
 
+    if (preRollLeft > 0)
+    {   // MPC uz dostalo Start - Korgus pocka, kym zvuk z MPC dorazi
+        if (state == playing && syncMode.load() == 1) { const int take = juce::jmin (n - startOffset, preRollLeft); preRollLeft -= take; startOffset += take; }
+        else preRollLeft = 0;
+    }
     if (state == playing && sd != nullptr)
     {
         int s = startOffset;
