@@ -1388,6 +1388,20 @@ juce::WebBrowserComponent::Options MainView::makeOptions()
                                     emit ("exported", o);
                                 }
                             })
+        .withEventListener ("playToMpc",   [this] (const juce::var& v)
+                            {   // zvuk (pad alebo klip) do MPC cez USB - MPC ho nasampluje (Sample Record, zdroj USB)
+                                if ((bool) v.getProperty ("stop", false)) { mpcOut->stop(); return; }
+                                auto o = obj();
+                                auto src = store->get (v["id"].toString());
+                                if (src == nullptr) { put (o, "error", sk ("Zvuk sa nedá načítať.")); emit ("mpcPlayed", o); return; }
+                                const double sr = store->getSampleRate();
+                                const int a0 = (int) ((double) v.getProperty ("off", 0.0) * sr);
+                                const int len = (double) v.getProperty ("dur", 0.0) > 0 ? (int) ((double) v["dur"] * sr) : src->getNumSamples() - a0;
+                                juce::String err;
+                                const double sec = mpcOut->play (*src, a0, len, sr, err);
+                                if (sec < 0) put (o, "error", err); else { put (o, "sec", sec); put (o, "dev", mpcOut->deviceName()); }
+                                emit ("mpcPlayed", o);
+                            })
         .withEventListener ("chopClip",    [this] (const juce::var& v) { onChopClip (v); })
         .withEventListener ("importSample",[this] (const juce::var& v)
                             {

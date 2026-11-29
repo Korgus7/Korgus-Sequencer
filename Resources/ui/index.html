@@ -470,6 +470,7 @@ svg.mi{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4;str
 .ntr .grp button{width:26px;height:22px;border:1px solid rgba(255,255,255,.16);border-radius:3px;background:transparent;color:#c3ccd8;font:600 11.5px 'Segoe UI',system-ui,sans-serif}
 .ntr .grp button:last-child{border-right:1px solid rgba(255,255,255,.16)}
 .ntr .grp button:hover{background:rgba(255,255,255,.08);color:#fff}
+.ntr .grp button.sy{width:48px;font-size:9.5px;font-weight:normal;letter-spacing:.5px}.ntr .grp button.sy.on,.ntr .grp button.sy.on:hover{background:#4f6f91;border-color:#4f6f91;color:#fff}
 .ntr .grp button.arp{width:32px;font-size:10px}
 .ntr .grp .m.on,.ntr .grp .m.on:hover{background:#9a7c34;border-color:#9a7c34;color:#fff}
 .ntr .grp .s.on,.ntr .grp .s.on:hover{background:#5c7a54;border-color:#5c7a54;color:#fff}
@@ -488,7 +489,6 @@ svg.mi{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4;str
 .ntr .tg{height:24px;background:transparent;border:1px solid rgba(255,255,255,.12);box-sizing:border-box;color:#c3ccd8}
 .ntr .tg:hover{background:rgba(255,255,255,.08)}
 .ntr .tg.on{background:#4f6f91;border-color:#4f6f91;color:#fff}
-.ntr .tg.sync{width:auto;min-width:64px;padding:0 10px;font-size:12px;flex:none}
 .ntr .tg.pwr{width:24px} .ntr .tg.pwr.off{color:#6b7889;border-color:rgba(255,255,255,.06)} .ntr .tg.fxn{width:30px;font-size:11px}
 .fxpop{position:fixed;z-index:60;background:#1f2833;border:1px solid #3a4757;border-radius:3px;padding:4px;display:flex;flex-direction:column;gap:3px;box-shadow:0 4px 14px rgba(0,0,0,.4)}
 .fxpop .r{display:flex;gap:3px;align-items:center}
@@ -977,7 +977,7 @@ function setupNative(){
   setTimeout(refSync,1500);
   onNat('meters',meterIn);
   onNat('midiCC',midiCcIn);
-  onNat('midiOutputs',mpcDevsIn); onNat('midiSyncIn',mpcSyncIn); onNat('mpcDir',mpcDirIn); onNat('chopped',mpcChopped); onNat('mpcPinged',mpcPinged);
+  onNat('midiOutputs',mpcDevsIn); onNat('midiSyncIn',mpcSyncIn); onNat('mpcDir',mpcDirIn); onNat('chopped',mpcChopped); onNat('mpcPinged',mpcPinged); onNat('mpcPlayed',mpcPlayed);
   onNat('drumKitLoaded',drumKitLoaded);
   onNat('fsList',sbListIn);
   onNat('tuner',tunerIn);
@@ -1947,7 +1947,8 @@ function renderTracksNative(L){
     // A = automatizacia, SC = klucova stopa (sidechain), vlocka = zmrazenie
     if(NATIVE){ g.appendChild(b('au','A','A – automatizácia stopy (hlasitosť, panoráma, pluginy)',autoOpen()&&selT===i,()=>{ if(autoOpen()&&selT===i) closeAuto(); else { if(selT!==i) selectTrack(i); if(autoOpen()) renderAuto(); else toggleAuto(); } renderTracks(); }));
       g.appendChild(b('sc','SC','SC – kľúčová stopa (sidechain): riadi kompresor alebo PulseDip s voľbou Sidechain',!!tr.sc,()=>{ pushUndo(); tr.sc=!tr.sc; renderTracks(); save(); if(tr.sc) toast('Stopa <b>'+esc(tr.name)+'</b> riadi kompresor / PulseDip s voľbou <b>Sidechain</b>.'); }));
-      if(!audio) g.appendChild(b('fz',ICO_SNOW,tr.frozen?'Zmrazená stopa – klik = rozmraziť (nástroj znova hrá naživo)':'Zmraziť stopu – nahrá ju do audia a šetrí procesor; dá sa rozmraziť',!!tr.frozen,()=>{ if(tr.frozen) unfreezeTrack(tr); else bounceTrack(tr,true); })); }
+      if(!audio) g.appendChild(b('fz',ICO_SNOW,tr.frozen?'Zmrazená stopa – klik = rozmraziť (nástroj znova hrá naživo)':'Zmraziť stopu – nahrá ju do audia a šetrí procesor; dá sa rozmraziť',!!tr.frozen,()=>{ if(tr.frozen) unfreezeTrack(tr); else bounceTrack(tr,true); }));
+      if(tr.mpc) g.appendChild(b('sy','SYNC',tr.mpcSync?'Synchronizácia s MPC zapnutá (tempo, Play a Stop) – klik = vypnúť':'Synchronizácia s MPC vypnutá – klik = zapnúť (tempo, Play a Stop)',!!tr.mpcSync,()=>mpcSyncToggle(tr))); }
     const nm=el('div','nm'); nm.textContent=tr.name; nm.title='Dvojklik = premenovať'+(tr.sc?' · kľúčová stopa (sidechain)':'')+(tr.frozen?' · zmrazená stopa (pravý klik = rozmraziť)':'');
     if(NATIVE&&isInspire(tr)){ const k=el('span','sck sur','✦'); k.title='Korgus Inspiria: klik = Prekvap ma (nový zvuk), pravý klik = Obmena, Shift + klik = Nauč zvuk z inej stopy'; k.style.cursor='pointer';
       k.onmousedown=e=>e.stopPropagation(); k.onclick=e=>{ e.stopPropagation(); if(e.shiftKey){ learnDialog(tr); return; } nat('instAction',{track:tr.id,what:'rnd'}); toast('Inspiria: nový zvuk (Prekvap ma). Ctrl+Z v okne Inspirie vráti predošlý.'); };
@@ -2011,8 +2012,6 @@ function renderTracksNative(L){
         mt.title=t?'Transpozícia vstupu z klávesov: '+(t>0?'+':'')+t+' poltónov (klik = zmeniť)':'Transpozícia vstupu z klávesov (klik = zmeniť)';
         mt.onmousedown=e=>e.stopPropagation(); mt.onclick=e=>trPop(tr,mt); r3.append(mt); }
       r3.append(di,ko);
-      if(tr.mpc){ const sy=el('button','tg sync'+(tr.mpcSync?' on':''),'SYNC'); sy.title=tr.mpcSync?'Synchronizácia s MPC zapnutá (tempo, Play a Stop) – klik = vypnúť':'Synchronizácia s MPC vypnutá – klik = zapnúť (tempo, Play a Stop)';
-        sy.onmousedown=e=>e.stopPropagation(); sy.onclick=()=>mpcSyncToggle(tr); r3.append(sy); }
       rows.push(r3,fxRow(tr,0));
     }
     // len riadky, ktore sa zmestia
@@ -3337,7 +3336,7 @@ function clipMenu(tr,p,x,y){
     ['Normalizovať',()=>{ const req=uid(); clipReq[req]={tr,p,kind:'norm'}; nat('clipPeak',{req,id:p.aid,off:p.off||0,dur:p.dur}); }],
     ['Otočiť (spätný chod)',()=>{ const req=uid(); clipReq[req]={tr,p,kind:'rev'}; nat('reverseAudio',{req,id:p.aid}); }],
     ['Stíšiť úsek medzi lokátormi L – R',()=>clipMuteRange(tr,p)],
-    ...(NATIVE?[['▦ Nasekať na 16 padov (ako MPC)',()=>mpcChop(tr,p)]]:[]),
+    ...(NATIVE?[['▦ Nasekať na 16 padov (ako MPC)',()=>mpcChop(tr,p)],['Prehrať do MPC (samplovanie)',()=>mpcPlayTo(p.aid,p.off||0,p.dur||0)]]:[]),
     ...(NATIVE?[['✦ Vylepšiť spev jedným klikom',()=>enhanceVocal(tr,p)]]:[]),
     ['Doladiť spev (autotune)…',()=>clipAutotune(tr,p)],
     ['Odšumiť nahrávku…',()=>clipDenoise(tr,p)],
@@ -4079,7 +4078,7 @@ function bindPads(tr){ const P=$('dpads'); if(!P) return; padTr=tr; padSz=0; pad
   P.addEventListener('mousedown',e=>{ const d=e.target.closest('.dpad'); if(!d) return; e.preventDefault(); lastArea='drum'; const l=+d.dataset.l; padSelect(l);
     if(e.button===2){ const own=!!smpOf(tr,l);
       ctxMenu(e.clientX,e.clientY,[['▶ Prehrať',()=>{ previewDrum(tr,l,1); padFlash(l); }],['Načítať iný zvuk…',()=>smpBrowser(tr,l)],['✎ Upraviť zvuk…',()=>drumEdit(tr,l)],
-        ...(own?[['Odstrániť vlastný zvuk',()=>smpButton(tr,l)]]:[])]); return; }
+        ...(own?[['Odstrániť vlastný zvuk',()=>smpButton(tr,l)]]:[]),...(own&&NATIVE?[['Prehrať do MPC (samplovanie)',()=>mpcPlayTo(smpOf(tr,l).id,0,0)]]:[])]); return; }
     if(e.button!==0) return;
     if(e.target.closest('.pn')){ smpBrowser(tr,l); return; }
     if(e.target.closest('.pe')){ if(dseLane===l) dseClose(); else drumEdit(tr,l); return; }
@@ -5567,6 +5566,10 @@ function mpcPinged(e){ mpcSyncSend();
   mpcCfg.lat=clamp(Math.round(e.rt),0,400); mpcSave(); pushSong(); nat('mpcClockLead',{ms:mpcCfg.wait!==false?mpcCfg.lat:0});
   if($('mpcLat')){ $('mpcLat').value=mpcCfg.lat; $('mpcLatTx').textContent=mpcCfg.lat+' ms'; }
   toast('Oneskorenie MPC: '+mpcCfg.lat+' ms'); }
+/* druhy vystup: zvuk do MPC cez USB, MPC ho nasampluje (SAMPLE RECORD, zdroj USB) */
+function mpcPlayTo(id,off,dur){ if(!NATIVE||!id) return; nat('playToMpc',{id,off,dur}); }
+function mpcPlayed(e){ if(e.error){ toast(esc(e.error)); return; }
+  toast('Hrám do MPC ('+(Math.round(e.sec*10)/10)+' s). Na MPC musí byť zapnutý SAMPLE RECORD so zdrojom USB.'); }
 /* zmrazit: zvuk MPC sa nahra v realnom case do audio stopy (export MPC nezachyti) */
 let mpcFrz=null;
 function mpcFreeze(tr){ if(!NATIVE) return;

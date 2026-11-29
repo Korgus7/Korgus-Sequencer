@@ -7,6 +7,7 @@
 void bootLog (const juce::String& what);
 void bootLogDir (const juce::File& dir);
 #include "Engine.h"
+#include "MpcOut.h"
 #include <juce_gui_extra/juce_gui_extra.h>
 
 // Okno s nastavenim zvuku (zvukova karta, ASIO, MIDI vstupy, latencia)
@@ -178,6 +179,7 @@ private:
     Engine engine;
     std::unique_ptr<SecondInput> secondIn = std::make_unique<SecondInput>();
     juce::String mpcTrackId;
+    std::unique_ptr<MpcOut> mpcOut = std::make_unique<MpcOut>();   // druhy vystup: zvuk do MPC na samplovanie
     static juce::File myKitsDir() { return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Korgus").getChildFile ("Moje sady"); }   // stopa MPC (externy nastroj)   // druhy zvukovy vstup (Windows Audio)
     void openSecondInput (const juce::String& name, bool save, int bufferSize = -1);
     juce::AudioPluginFormatManager formatManager;
