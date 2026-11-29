@@ -778,7 +778,7 @@ function energyDrumParts(parts){
   return out; }
 function auxArr(){ if(!Array.isArray(song.aux)) song.aux=[{vol:.8},{vol:.8}]; return song.aux; }
 function songReset(){ nat('songReset'); }   // nova / nacitana pieseň: Korgus Master zabudne naucenu hlasitost
-function pushSong(now){ if(!NATIVE) return; midiMapSync(); clearTimeout(songPushT); const f=()=>{ nat('song',JSON.stringify(songForEngine())); const m=song.tracks.find(t=>t.mpc), k=m?m.id:''; if(pushSong.mpc!==k){ pushSong.mpc=k; try{ mpcTrackSend(); mpcPadSync.k=null; mpcPadSync(); }catch(_){ } } }; if(now) f(); else songPushT=setTimeout(f,15); }
+function pushSong(now){ if(!NATIVE) return; midiMapSync(); clearTimeout(songPushT); const f=()=>{ nat('song',JSON.stringify(songForEngine())); const m=song.tracks.find(t=>t.mpc), k=m?m.id:''; if(pushSong.mpc!==k){ pushSong.mpc=k; try{ mpcTrackSend(); mpcPadSync.k=null; mpcPadSync(); mpcSyncSend(); }catch(_){ } } }; if(now) f(); else songPushT=setTimeout(f,15); }
 let keyPHinfo=null;
 // plynula ciara prehravania (posuva sa kazdy snimok obrazovky, platno sa neprekresluje)
 function natPH(){
@@ -1946,6 +1946,7 @@ function renderTracksNative(L){
     // A = automatizacia, SC = klucova stopa (sidechain), vlocka = zmrazenie
     if(NATIVE){ g.appendChild(b('au','A','A – automatizácia stopy (hlasitosť, panoráma, pluginy)',autoOpen()&&selT===i,()=>{ if(autoOpen()&&selT===i) closeAuto(); else { if(selT!==i) selectTrack(i); if(autoOpen()) renderAuto(); else toggleAuto(); } renderTracks(); }));
       g.appendChild(b('sc','SC','SC – kľúčová stopa (sidechain): riadi kompresor alebo PulseDip s voľbou Sidechain',!!tr.sc,()=>{ pushUndo(); tr.sc=!tr.sc; renderTracks(); save(); if(tr.sc) toast('Stopa <b>'+esc(tr.name)+'</b> riadi kompresor / PulseDip s voľbou <b>Sidechain</b>.'); }));
+      if(tr.mpc) g.appendChild(b('sy','SYNC',tr.mpcSync?'Synchronizácia s MPC zapnutá (tempo, Play a Stop) – klik = vypnúť':'Synchronizácia s MPC vypnutá – klik = zapnúť (tempo, Play a Stop)',!!tr.mpcSync,()=>mpcSyncToggle(tr)));
       if(!audio) g.appendChild(b('fz',ICO_SNOW,tr.frozen?'Zmrazená stopa – klik = rozmraziť (nástroj znova hrá naživo)':'Zmraziť stopu – nahrá ju do audia a šetrí procesor; dá sa rozmraziť',!!tr.frozen,()=>{ if(tr.frozen) unfreezeTrack(tr); else bounceTrack(tr,true); })); }
     const nm=el('div','nm'); nm.textContent=tr.name; nm.title='Dvojklik = premenovať'+(tr.sc?' · kľúčová stopa (sidechain)':'')+(tr.frozen?' · zmrazená stopa (pravý klik = rozmraziť)':'');
     if(NATIVE&&isInspire(tr)){ const k=el('span','sck sur','✦'); k.title='Korgus Inspiria: klik = Prekvap ma (nový zvuk), pravý klik = Obmena, Shift + klik = Nauč zvuk z inej stopy'; k.style.cursor='pointer';
@@ -5503,7 +5504,8 @@ function mpcPadSync(){ if(!NATIVE) return; const tr=targetTrack&&targetTrack(); 
   else if(on) for(let k=0;k<128;k++) m[k]=MPC_PADS[mpcPadIdx(k)];
   const key=mpcCfg.secs?'secs'+mpcCfg.base:(on?'on'+mpcCfg.base:'off'); if(mpcPadSync.k===key) return; mpcPadSync.k=key; nat('padMap',{map:(on||mpcCfg.secs)?m:[]});
   nat('midiMonitor',{on:!!mpcCfg.secs||!!$('mpcBox')}); }
-function mpcSyncSend(){ if(!NATIVE) return; nat('midiSync',{mode:mpcCfg.sync||0,out:mpcCfg.out||''}); nat('mpcClockLead',{ms:mpcCfg.wait!==false?(mpcCfg.lat||0):0});
+function mpcSyncMode(){ const t=song.tracks.find(x=>x.mpc); return t&&t.mpcSync?(mpcCfg.sync||1):0; }   // synchronizacia len so stopou MPC a zapnutym SYNC
+function mpcSyncSend(){ if(!NATIVE) return; nat('midiSync',{mode:mpcSyncMode(),out:mpcCfg.out||''}); mpcIndUpd(); nat('mpcClockLead',{ms:mpcCfg.wait!==false?(mpcCfg.lat||0):0});
   // noty stop "Hrať na MPC" - bicie na noty padov MPC (pad 1 = mpcCfg.base)
   const dm=[...Array(128).keys()]; MPC_PADS.forEach((n,i)=>{ dm[n]=36+i; });   // bicie -> pady banky A
   nat('drumOutMap',{map:dm}); nat('mpcLatency',{ms:0}); nat('midiNoteOut',{out:song.tracks.some(t=>t.mpcCh||t.mpc)?(mpcCfg.out||''):''}); mpcTrackSend(); }
@@ -5513,8 +5515,7 @@ function mpcSection(){
     <p style="margin:0 0 6px">Na MPC v <b>MIDI Config</b> nastav <b>MIDI Port = USB</b> a <b>Pad MIDI Out = Always</b>. Pady fungujú hneď, v hociktorej banke A – H.</p>
     <div class="frow"${song.tracks.some(t=>t.mpc)?' hidden':''}><label style="white-space:nowrap;width:auto"><input type="checkbox" id="mpcPads"${mpcCfg.pads?' checked':''}> Pady hrajú bicie (na bicej stope)</label>
 </div>
-    <div class="frow"><label>Synchronizácia</label><select id="mpcSync" style="flex:1">
-      <option value="0">Vypnutá</option><option value="1">Korgus vedie – posiela tempo, Play a Stop (MIDI Clock)</option><option value="2">Ovládač vedie – Korgus preberá tempo, Play a Stop</option></select></div>
+    <div class="frow"><label>Synchronizácia</label><select id="mpcSync" style="flex:1" title="Platí, keď je na stope MPC zapnuté SYNC"><option value="1">Korgus vedie – posiela tempo, Play a Stop (MIDI Clock)</option><option value="2">Ovládač vedie – Korgus preberá tempo, Play a Stop</option></select></div>
     <div class="frow"><label style="white-space:nowrap;width:auto"><input type="checkbox" id="mpcWait"${mpcCfg.wait!==false?' checked':''}> Keď Korgus vedie, počká na zvuk z MPC (posun podľa Oneskorenie MPC)</label></div>
     <div class="frow" id="mpcOutRow"><label>MIDI výstup</label><select id="mpcOut" style="flex:1"><option value="">(načítavam…)</option></select>
       <label style="width:auto;margin-left:8px">Kanál</label><select id="mpcCh">${[...Array(16)].map((_,k)=>`<option value="${k+1}"${(mpcCfg.ch||1)===k+1?' selected':''}>${k+1}</option>`).join('')}</select></div>
@@ -5525,7 +5526,7 @@ function mpcSection(){
       <span style="flex:1"></span><button id="mpcLoadKit" title="Načíta priečinok so samplami z MPC na 16 padov vybranej bicej stopy">Načítať kit z MPC…</button><button id="mpcHelp" title="Čo všetko MPC s Korgusom vie">?</button></div>
     <div id="mpcGrid" title="Pady MPC Sample – rozsvietia sa pri údere">${mpcGridHtml()}</div>`;
   const list=$('mlList'); if(!list||!list.parentNode) return; list.parentNode.insertBefore(box,list.nextSibling);
-  $('mpcSync').value=String(mpcCfg.sync||0);
+  $('mpcSync').value=String(mpcCfg.sync||1);
   $('mpcCh').onchange=e=>{ mpcCfg.ch=+e.target.value; mpcSave(); song.tracks.forEach(t=>{ if(t.mpcCh) t.mpcCh=mpcCfg.ch; }); save(); };
   $('mpcSecs').onchange=e=>{ mpcCfg.secs=e.target.checked; mpcSave(); mpcPadSync.k=null; mpcPadSync(); if(mpcCfg.secs&&!secs().length) toast('V piesni ešte nie sú sekcie – dvojklikom do pásu sekcií pridáš Intro, Slohu, Refrén…'); };
   $('mpcDirGo').onclick=()=>nat('mpcPickDir',{path:mpcCfg.dir||'',why:'set'});
@@ -5534,18 +5535,18 @@ function mpcSection(){
   $('mpcHelp').onclick=()=>mpcHelpDlg(); $('mpcMeasure').onclick=()=>mpcMeasure();
   $('mpcLat').oninput=e=>{ mpcCfg.lat=+e.target.value; $('mpcLatTx').textContent=mpcCfg.lat+' ms'; mpcSave(); pushSong(); nat('mpcClockLead',{ms:mpcCfg.wait!==false?mpcCfg.lat:0}); };
   $('mpcPads').onchange=e=>{ mpcCfg.pads=e.target.checked; mpcSave(); mpcPadSync.k=null; mpcPadSync(); };
-  $('mpcSync').onchange=e=>{ mpcCfg.sync=+e.target.value; mpcSave(); mpcSyncSend(); mpcIndUpd(); };
+  $('mpcSync').onchange=e=>{ mpcCfg.sync=+e.target.value; mpcSave(); mpcSyncSend(); };
   $('mpcWait').onchange=e=>{ mpcCfg.wait=e.target.checked; mpcSave(); mpcSyncSend(); };
   $('mpcOut').onchange=e=>{ mpcCfg.out=e.target.value; mpcCfg.outName=e.target.selectedOptions[0].textContent; mpcSave(); mpcSyncSend(); };
   if(NATIVE){ nat('midiOutputs',{}); nat('midiMonitor',{on:true}); }
 }
 function mpcTrackToggle(tr){ pushUndo(); if(tr.mpcCh) delete tr.mpcCh; else { tr.mpcCh=mpcCfg.ch||1; if(!mpcCfg.out) toast('Vyber MIDI výstup MPC v Nastavenia → MIDI ovládače (sekcia AKAI MPC Sample).'); }
   save(); mpcSyncSend(); renderTracks(); if(tr.mpcCh) toast('Stopa <b>'+esc(tr.name)+'</b> hrá aj na MPC (kanál '+tr.mpcCh+').'); }
-function mpcIndUpd(){ const ind=$('mpcInd'); if(!ind) return; const s=mpcCfg.sync||0; ind.classList.toggle('on',s!==0);
-  ind.title=(s===1?'Synchronizácia s MPC zapnutá (Korgus vedie)':s===2?'Synchronizácia s MPC zapnutá (MPC vedie)':'Synchronizácia s MPC vypnutá')+' – klik = zapnúť / vypnúť, pravý klik = nastavenia MPC'; }
-function mpcSyncToggle(){ if(mpcCfg.sync){ mpcCfg.syncLast=mpcCfg.sync; mpcCfg.sync=0; } else mpcCfg.sync=mpcCfg.syncLast||1;
-  mpcSave(); mpcSyncSend(); mpcIndUpd(); if($('mpcSync')) $('mpcSync').value=String(mpcCfg.sync);
-  toast(mpcCfg.sync?'Synchronizácia s MPC zapnutá.':'Synchronizácia s MPC vypnutá – MPC pri Play nehrá.'); }
+function mpcIndUpd(){ const ind=$('mpcInd'); if(!ind) return; const s=mpcSyncMode(); ind.classList.toggle('on',s!==0);
+  ind.title='AKAI MPC je pripojené'+(s?' – synchronizácia zapnutá':'')+' – klik = nastavenia MPC'; }
+function mpcSyncToggle(tr){ pushUndo(); tr.mpcSync=!tr.mpcSync; if(!tr.mpcSync) delete tr.mpcSync; else if(!mpcCfg.sync){ mpcCfg.sync=1; mpcSave(); }
+  save(); mpcSyncSend(); renderTracks(); if($('mpcSync')) $('mpcSync').value=String(mpcCfg.sync||1);
+  toast(tr.mpcSync?'Synchronizácia s MPC zapnutá.':'Synchronizácia s MPC vypnutá – MPC pri Play nehrá.'); }
 /* stopa MPC: noty idu do MPC, zvuk MPC sa vracia cez druhy vstup do tejto stopy */
 function mpcTrackSend(){ if(!NATIVE) return; const t=song.tracks.find(x=>x.mpc); nat('mpcTrack',{track:t?t.id:'',ch:mpcCfg.ch||1}); }
 function mpcAddTrack(){
@@ -5584,7 +5585,7 @@ function mpcFreezeEnd(ok){ const f=mpcFrz; mpcFrz=null; if(!f) return;
   renderAll(); save(); }
 /* MPC zapojene: ukazovatel v hornej liste a automaticke nastavenie (MIDI vystup, pady na bicie) */
 function mpcAuto(){ const on=(natMidiDevs||[]).some(d=>/mpc/i.test(d.name||''));
-  let ind=$('mpcInd'); if(!ind){ const v=document.querySelector('#tbVer'); if(v&&v.parentNode){ ind=document.createElement('span'); ind.id='mpcInd'; ind.textContent='MPC'; ind.onclick=()=>mpcSyncToggle(); ind.oncontextmenu=e=>{ e.preventDefault(); midiDialog(); }; v.parentNode.insertBefore(ind,v.nextSibling); } }
+  let ind=$('mpcInd'); if(!ind){ const v=document.querySelector('#tbVer'); if(v&&v.parentNode){ ind=document.createElement('span'); ind.id='mpcInd'; ind.textContent='MPC'; ind.onclick=()=>midiDialog(); v.parentNode.insertBefore(ind,v.nextSibling); } }
   if(ind){ ind.hidden=!on; mpcIndUpd(); }
   if(on&&!mpcAuto.done&&NATIVE){ mpcAuto.done=true; if(!mpcCfg.out) nat('midiOutputs',{}); setTimeout(()=>{ try{ mpcSyncSend(); mpcPadSync.k=null; mpcPadSync(); }catch(_){ } },600); } }
 /* Poslat do MPC / Nacitat z MPC (karta MPC cez USB) */
@@ -5645,7 +5646,7 @@ function mpcPadHit(note,vel){ const i=mpcPadIdx(note);
   el.classList.add('hit'); clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove('hit'),120); }
 function mpcDevsIn(e){ midiDevs=e||midiDevs; const sel=$('mpcOut'); if(!sel) return;
   const outs=midiDevs.outs||[]; sel.innerHTML='<option value="">(vyber MIDI výstup)</option>'+outs.map(o=>`<option value="${esc(o.id)}"${o.id===mpcCfg.out?' selected':''}>${esc(o.name)}</option>`).join('');
-  if(!mpcCfg.out){ const mpc=outs.find(o=>/mpc/i.test(o.name)); if(mpc){ sel.value=mpc.id; mpcCfg.out=mpc.id; mpcCfg.outName=mpc.name; mpcSave(); if(mpcCfg.sync===1) mpcSyncSend(); } } }
+  if(!mpcCfg.out){ const mpc=outs.find(o=>/mpc/i.test(o.name)); if(mpc){ sel.value=mpc.id; mpcCfg.out=mpc.id; mpcCfg.outName=mpc.name; mpcSave(); if(mpcSyncMode()===1) mpcSyncSend(); } } }
 function mpcSyncIn(e){
   if(e.kind===0){ const bpm=Math.round(e.v*10)/10; if(Math.abs(bpm-song.tempo)>=0.3){ song.tempo=clamp(bpm,30,300); $('tempo').value=song.tempo; setDelayTime(); updateAudioLens(); drawArrange(); updTransport(); save(); } }
   else if(e.kind===1){ if(playing) stop(); setPos(0); play(); }
