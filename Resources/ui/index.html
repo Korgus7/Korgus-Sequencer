@@ -1986,6 +1986,7 @@ function renderTracksNative(L){
       ia.title='Import audio (WAV, MP3…) do tejto stopy na pozíciu prehrávania'; ia.onmousedown=e=>e.stopPropagation();
       ia.onclick=()=>{ selectTrack(i); audTarget={trId:tr.id,bar:Math.floor(curPos()/SPB)}; pickAudio(); };
       r3.append(di,ia,tg); rows.push(r3,fxRow(tr,0));
+    } else if(tr.mpc){ /* stopa MPC: bez nastroja, klaviatury, MIDI vstupu a efektov - zvuk je v MPC */
     } else {
       const cur=natTrackPlugins[tr.id]||{}, r3=el('div','r');
       const inst='<option value="">Žiadny nástroj</option>'+natPlugins.filter(p=>p.inst).map(p=>`<option value="${esc(p.uid)}">${esc(p.name)}</option>`).join('');
