@@ -214,7 +214,7 @@ void Engine::setNoteOut (const juce::String& outId)
 }
 
 // audio vlakno: noty bloku do fronty s casom (aby zneli spolu so zvukom z reproduktorov)
-void Engine::pushNoteOut (const juce::MidiBuffer& mb, int n, int ch, bool drum, const juce::MidiBuffer& skip)
+void Engine::pushNoteOut (const juce::MidiBuffer& mb, int n, int ch, bool drum, const juce::MidiBuffer& skip, bool offsOnly)
 {
     if (! noteOutOn.load()) return;
     // noty stopy MPC su uz posunute dopredu o oneskorenie MPC (SongParse) - poslat hned, s presnym casom v bloku
@@ -223,6 +223,7 @@ void Engine::pushNoteOut (const juce::MidiBuffer& mb, int n, int ch, bool drum, 
     for (const auto meta : mb)
     {
         auto m = meta.getMessage();
+        if (offsOnly && ! m.isNoteOff()) continue;
         if (! skip.isEmpty() && m.isNoteOnOrOff())
         {   // uder z padu MPC uz MPC zahralo - neposielat spat (dvojity uder)
             bool dup = false;
@@ -1223,7 +1224,7 @@ void Engine::process (const float* const* in, int numIn, float* const* out, int 
             if (td.frozen) { slot.midi.clear(); any = true; }   // zmrazena: len nahrane audio, setri procesor
             else {
             if (slot.midiFx != nullptr) { CrashGuard::Busy cg (slot.midiFx.get()); slot.midiFx->processBlock (view, slot.midi); }
-            if (td.midiOutCh > 0) pushNoteOut (slot.midi, n, td.midiOutCh, td.isDrum, slot.extIn);   // AKAI MPC ako zvukovy modul (bez uderov, ktore prisli z MPC)
+            if (td.midiOutCh > 0) pushNoteOut (slot.midi, n, td.midiOutCh, td.isDrum, slot.extIn, ! td.audible);   // stlmena stopa MPC: do MPC len konce nôt   // AKAI MPC ako zvukovy modul (bez uderov, ktore prisli z MPC)
             // MIDI stopy (po arpeggiatore, pred nastrojom) pre efekty, ktore ho chcu (Korgus Vocoder: Interny syntezator)
             trackMidi.clear();
             for (int k = 0; k < numFx; ++k)

@@ -319,7 +319,7 @@ public:
     std::atomic<bool> noteOutOn { false };
     struct NoteSender : juce::Thread { explicit NoteSender (Engine& e) : Thread ("Korgus MIDI out"), en (e) {} void run() override; Engine& en; };
     std::unique_ptr<NoteSender> noteThread;
-    void pushNoteOut (const juce::MidiBuffer& mb, int n, int ch, bool drum, const juce::MidiBuffer& skip);
+    void pushNoteOut (const juce::MidiBuffer& mb, int n, int ch, bool drum, const juce::MidiBuffer& skip, bool offsOnly = false);
     std::atomic<double> mpcLatMs { 0.0 };
     std::atomic<int> mpcSlot { -1 };
     std::atomic<int> pingState { 0 };        // 0 nic, 1 caka na zvuk
