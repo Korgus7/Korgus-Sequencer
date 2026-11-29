@@ -488,6 +488,7 @@ svg.mi{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4;str
 .ntr .tg{height:24px;background:transparent;border:1px solid rgba(255,255,255,.12);box-sizing:border-box;color:#c3ccd8}
 .ntr .tg:hover{background:rgba(255,255,255,.08)}
 .ntr .tg.on{background:#4f6f91;border-color:#4f6f91;color:#fff}
+.ntr .tg.sync{width:auto;min-width:64px;padding:0 10px;font-size:12px;flex:none}
 .ntr .tg.pwr{width:24px} .ntr .tg.pwr.off{color:#6b7889;border-color:rgba(255,255,255,.06)} .ntr .tg.fxn{width:30px;font-size:11px}
 .fxpop{position:fixed;z-index:60;background:#1f2833;border:1px solid #3a4757;border-radius:3px;padding:4px;display:flex;flex-direction:column;gap:3px;box-shadow:0 4px 14px rgba(0,0,0,.4)}
 .fxpop .r{display:flex;gap:3px;align-items:center}
@@ -1946,7 +1947,6 @@ function renderTracksNative(L){
     // A = automatizacia, SC = klucova stopa (sidechain), vlocka = zmrazenie
     if(NATIVE){ g.appendChild(b('au','A','A – automatizácia stopy (hlasitosť, panoráma, pluginy)',autoOpen()&&selT===i,()=>{ if(autoOpen()&&selT===i) closeAuto(); else { if(selT!==i) selectTrack(i); if(autoOpen()) renderAuto(); else toggleAuto(); } renderTracks(); }));
       g.appendChild(b('sc','SC','SC – kľúčová stopa (sidechain): riadi kompresor alebo PulseDip s voľbou Sidechain',!!tr.sc,()=>{ pushUndo(); tr.sc=!tr.sc; renderTracks(); save(); if(tr.sc) toast('Stopa <b>'+esc(tr.name)+'</b> riadi kompresor / PulseDip s voľbou <b>Sidechain</b>.'); }));
-      if(tr.mpc) g.appendChild(b('sy','SYNC',tr.mpcSync?'Synchronizácia s MPC zapnutá (tempo, Play a Stop) – klik = vypnúť':'Synchronizácia s MPC vypnutá – klik = zapnúť (tempo, Play a Stop)',!!tr.mpcSync,()=>mpcSyncToggle(tr)));
       if(!audio) g.appendChild(b('fz',ICO_SNOW,tr.frozen?'Zmrazená stopa – klik = rozmraziť (nástroj znova hrá naživo)':'Zmraziť stopu – nahrá ju do audia a šetrí procesor; dá sa rozmraziť',!!tr.frozen,()=>{ if(tr.frozen) unfreezeTrack(tr); else bounceTrack(tr,true); })); }
     const nm=el('div','nm'); nm.textContent=tr.name; nm.title='Dvojklik = premenovať'+(tr.sc?' · kľúčová stopa (sidechain)':'')+(tr.frozen?' · zmrazená stopa (pravý klik = rozmraziť)':'');
     if(NATIVE&&isInspire(tr)){ const k=el('span','sck sur','✦'); k.title='Korgus Inspiria: klik = Prekvap ma (nový zvuk), pravý klik = Obmena, Shift + klik = Nauč zvuk z inej stopy'; k.style.cursor='pointer';
@@ -2011,6 +2011,8 @@ function renderTracksNative(L){
         mt.title=t?'Transpozícia vstupu z klávesov: '+(t>0?'+':'')+t+' poltónov (klik = zmeniť)':'Transpozícia vstupu z klávesov (klik = zmeniť)';
         mt.onmousedown=e=>e.stopPropagation(); mt.onclick=e=>trPop(tr,mt); r3.append(mt); }
       r3.append(di,ko);
+      if(tr.mpc){ const sy=el('button','tg sync'+(tr.mpcSync?' on':''),'SYNC'); sy.title=tr.mpcSync?'Synchronizácia s MPC zapnutá (tempo, Play a Stop) – klik = vypnúť':'Synchronizácia s MPC vypnutá – klik = zapnúť (tempo, Play a Stop)';
+        sy.onmousedown=e=>e.stopPropagation(); sy.onclick=()=>mpcSyncToggle(tr); r3.append(sy); }
       rows.push(r3,fxRow(tr,0));
     }
     // len riadky, ktore sa zmestia
