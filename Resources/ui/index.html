@@ -470,7 +470,7 @@ svg.mi{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4;str
 .ntr .grp button{width:26px;height:22px;border:1px solid rgba(255,255,255,.16);border-radius:3px;background:transparent;color:#c3ccd8;font:600 11.5px 'Segoe UI',system-ui,sans-serif}
 .ntr .grp button:last-child{border-right:1px solid rgba(255,255,255,.16)}
 .ntr .grp button:hover{background:rgba(255,255,255,.08);color:#fff}
-.ntr .grp button.sy{width:48px;font-size:9.5px;font-weight:normal;letter-spacing:.5px}.ntr .grp button.sy.on,.ntr .grp button.sy.on:hover{background:#4f6f91;border-color:#4f6f91;color:#fff}
+.ntr .r button.sy{margin-left:auto;margin-right:4px;flex:none;width:52px;height:22px;padding:0;border:1px solid rgba(255,255,255,.16);border-radius:3px;background:transparent;color:#c3ccd8;font:normal 9.5px 'Segoe UI',system-ui,sans-serif;letter-spacing:.5px}.ntr .r button.sy:hover{background:rgba(255,255,255,.08);color:#fff}.ntr .r button.sy.on,.ntr .r button.sy.on:hover{background:#4f6f91;border-color:#4f6f91;color:#fff}
 .ntr .grp button.arp{width:32px;font-size:10px}
 .ntr .grp .m.on,.ntr .grp .m.on:hover{background:#9a7c34;border-color:#9a7c34;color:#fff}
 .ntr .grp .s.on,.ntr .grp .s.on:hover{background:#5c7a54;border-color:#5c7a54;color:#fff}
@@ -1947,8 +1947,7 @@ function renderTracksNative(L){
     // A = automatizacia, SC = klucova stopa (sidechain), vlocka = zmrazenie
     if(NATIVE){ g.appendChild(b('au','A','A – automatizácia stopy (hlasitosť, panoráma, pluginy)',autoOpen()&&selT===i,()=>{ if(autoOpen()&&selT===i) closeAuto(); else { if(selT!==i) selectTrack(i); if(autoOpen()) renderAuto(); else toggleAuto(); } renderTracks(); }));
       g.appendChild(b('sc','SC','SC – kľúčová stopa (sidechain): riadi kompresor alebo PulseDip s voľbou Sidechain',!!tr.sc,()=>{ pushUndo(); tr.sc=!tr.sc; renderTracks(); save(); if(tr.sc) toast('Stopa <b>'+esc(tr.name)+'</b> riadi kompresor / PulseDip s voľbou <b>Sidechain</b>.'); }));
-      if(!audio) g.appendChild(b('fz',ICO_SNOW,tr.frozen?'Zmrazená stopa – klik = rozmraziť (nástroj znova hrá naživo)':'Zmraziť stopu – nahrá ju do audia a šetrí procesor; dá sa rozmraziť',!!tr.frozen,()=>{ if(tr.frozen) unfreezeTrack(tr); else bounceTrack(tr,true); }));
-      if(tr.mpc) g.appendChild(b('sy','SYNC',tr.mpcSync?'Synchronizácia s MPC zapnutá (tempo, Play a Stop) – klik = vypnúť':'Synchronizácia s MPC vypnutá – klik = zapnúť (tempo, Play a Stop)',!!tr.mpcSync,()=>mpcSyncToggle(tr))); }
+      if(!audio) g.appendChild(b('fz',ICO_SNOW,tr.frozen?'Zmrazená stopa – klik = rozmraziť (nástroj znova hrá naživo)':'Zmraziť stopu – nahrá ju do audia a šetrí procesor; dá sa rozmraziť',!!tr.frozen,()=>{ if(tr.frozen) unfreezeTrack(tr); else bounceTrack(tr,true); })); }
     const nm=el('div','nm'); nm.textContent=tr.name; nm.title='Dvojklik = premenovať'+(tr.sc?' · kľúčová stopa (sidechain)':'')+(tr.frozen?' · zmrazená stopa (pravý klik = rozmraziť)':'');
     if(NATIVE&&isInspire(tr)){ const k=el('span','sck sur','✦'); k.title='Korgus Inspiria: klik = Prekvap ma (nový zvuk), pravý klik = Obmena, Shift + klik = Nauč zvuk z inej stopy'; k.style.cursor='pointer';
       k.onmousedown=e=>e.stopPropagation(); k.onclick=e=>{ e.stopPropagation(); if(e.shiftKey){ learnDialog(tr); return; } nat('instAction',{track:tr.id,what:'rnd'}); toast('Inspiria: nový zvuk (Prekvap ma). Ctrl+Z v okne Inspirie vráti predošlý.'); };
@@ -1962,6 +1961,7 @@ function renderTracksNative(L){
       const done=ok=>{ if(ok&&inp.value.trim()&&inp.value!==tr.name){ pushUndo(); tr.name=inp.value.trim(); save(); if(ed) renderEditor(); } renderTracks(); };
       inp.onkeydown=e=>{ e.stopPropagation(); if(e.key==='Enter') done(true); if(e.key==='Escape') done(false); }; inp.onblur=()=>done(true); inp.onmousedown=e=>e.stopPropagation(); };
     r1.append(g);
+    if(NATIVE&&tr.mpc){ const sy=b('sy','SYNC',tr.mpcSync?'Synchronizácia s MPC zapnutá (tempo, Play a Stop) – klik = vypnúť':'Synchronizácia s MPC vypnutá – klik = zapnúť (tempo, Play a Stop)',!!tr.mpcSync,()=>mpcSyncToggle(tr)); r1.append(sy); }   // SYNC uplne vpravo v riadku tlacidiel
     // riadok 0: ikona typu stopy (len na pohlad), cislo a nazov
     const r0=el('div','r r0'), tyi=el('span','tyi',audio?ICO_WAVE:tr.type==='drum'?ICO_DRUMT:ICO_PIANO); tyi.title=audio?'Audio stopa':tr.type==='drum'?'Bicie':'Nástroj';
     r0.append(tyi,el('span','tno',String(i+1)),nm); if(typeof surK!=='undefined'&&surK) r0.append(surK,lrnK,fxK);   // Prekvap ma a Nauc sa zvuk vpravo v riadku nazvu
