@@ -1240,6 +1240,27 @@ juce::WebBrowserComponent::Options MainView::makeOptions()
                                     for (auto& f : dir.findChildFiles (juce::File::findFiles, false))
                                         if (juce::StringArray { "wav", "mp3", "ogg", "flac", "aif", "aiff" }.contains (f.getFileExtension().substring (1).toLowerCase()) && ! f.isHidden()) fs.add (f);
                                 fs.sort();
+                                if (const auto kjf = dir.getChildFile ("kit.json"); kjf.existsAsFile())
+                                {   // sada ulozena v Korguse: zvuky presne na svoje pady aj s nastaveniami
+                                    const auto kj = juce::JSON::parse (kjf);
+                                    juce::Array<juce::var> ids, names; juce::DynamicObject::Ptr ds = new juce::DynamicObject();
+                                    for (int l = 0; l < 16; ++l) { ids.add (juce::String()); names.add (juce::String()); }
+                                    if (auto* a = kj["pads"].getArray())
+                                        for (auto& pd : *a)
+                                        {
+                                            const int l = (int) pd.getProperty ("lane", -1);
+                                            const auto f = dir.getChildFile (pd["file"].toString());
+                                            if (! juce::isPositiveAndBelow (l, 16) || ! f.existsAsFile()) continue;
+                                            const auto id = store->importFile (f);
+                                            if (id.isEmpty()) continue;
+                                            ids.set (l, id); names.set (l, f.getFileNameWithoutExtension());
+                                            if (pd.hasProperty ("ds")) ds->setProperty (juce::String (l), pd["ds"]);
+                                        }
+                                    put (o, "ids", ids); put (o, "names", names); put (o, "kit", true);
+                                    put (o, "pads16", kj.getProperty ("pads16", false)); put (o, "dset", juce::var (ds.get()));
+                                    emit ("kitImported", o);
+                                    return;
+                                }
                                 const int NL = (int) v.getProperty ("lanes", 10) >= 16 ? 16 : 10;   // 16 = pady ako na MPC
                                 juce::File lane[16];
                                 juce::Array<juce::File> rest;
@@ -1332,7 +1353,12 @@ juce::WebBrowserComponent::Options MainView::makeOptions()
                                 if (juce::File::isAbsolutePath (dir.getFullPathName()))
                                 {
                                     const auto sub = dir.getChildFile (juce::File::createLegalFileName (v.getProperty ("name", "Korgus kit").toString()));
+                                    const bool kits = (bool) v.getProperty ("kits", false);
+                                    if (kits && sub.isDirectory())   // prepis sady: stare zvuky a nastavenia prec, nech sada presne sedi s padmi
+                                        for (auto& old : sub.findChildFiles (juce::File::findFiles, false))
+                                            if (juce::StringArray { "wav", "mp3", "ogg", "flac", "aif", "aiff", "json" }.contains (old.getFileExtension().substring (1).toLowerCase())) old.deleteFile();
                                     sub.createDirectory();
+                                    juce::Array<juce::var> kitPads;
                                     if (auto* a = v["items"].getArray())
                                         for (auto& it : *a)
                                         {
@@ -1344,8 +1370,19 @@ juce::WebBrowserComponent::Options MainView::makeOptions()
                                             juce::WavAudioFormat wav;
                                             auto w = os != nullptr ? wav.createWriterFor (os, juce::AudioFormatWriterOptions{}.withSampleRate (store->getSampleRate())
                                                                                               .withNumChannels (buf->getNumChannels()).withBitsPerSample (24)) : nullptr;
-                                            if (w != nullptr && w->writeFromAudioSampleBuffer (*buf, 0, buf->getNumSamples())) ++written;
+                                            if (w != nullptr && w->writeFromAudioSampleBuffer (*buf, 0, buf->getNumSamples()))
+                                            {
+                                                ++written;
+                                                auto pd = obj(); put (pd, "file", f.getFileName()); put (pd, "lane", it.getProperty ("lane", -1));
+                                                if (it.hasProperty ("ds")) put (pd, "ds", it["ds"]);
+                                                kitPads.add (pd);
+                                            }
                                         }
+                                    if (kits)
+                                    {   // nastavenia padov (ladenie, hlasitost, panorama...) pre Natiahnut sadu
+                                        auto kj = obj(); put (kj, "pads16", v.getProperty ("pads16", false)); put (kj, "pads", kitPads);
+                                        sub.getChildFile ("kit.json").replaceWithText (juce::JSON::toString (kj));
+                                    }
                                     auto o = obj(); put (o, "ok", written > 0); put (o, "name", sub.getFullPathName() + "  (" + juce::String (written) + sk (" zvukov)"));
                                     emit ("exported", o);
                                 }

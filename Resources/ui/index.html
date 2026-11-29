@@ -821,10 +821,10 @@ function padDropFile(tr,l,f){ if(!NATIVE) return;
   next(); }
 /* Uložiť sadu: zvuky padov ako WAV do Dokumenty/Korgus/Moje sady/<nazov> */
 function kitSave(tr){ const po=tr.pads16?PAD_ORDER16:PAD_ORDER, items=[];
-  po.forEach(l=>{ const sm=smpOf(tr,l); if(sm) items.push({id:sm.id,name:padName(tr,l),n:padNum(tr,l)}); });
+  po.forEach(l=>{ const sm=smpOf(tr,l); if(sm) items.push({id:sm.id,name:padName(tr,l),n:padNum(tr,l),lane:l,...(tr.dset&&tr.dset[l]?{ds:tr.dset[l]}:{})}); });
   if(!items.length){ toast('Na padoch nie sú zvuky.'); return; }
   items.sort((a,b)=>a.n-b.n);
-  askName('Uložiť sadu',tr.nkit&&tr.nkit!=='Mix'?tr.nkit:tr.name,n=>{ nat('mpcSendPads',{kits:true,name:n,items}); tr.nkit=n; save(); }); }
+  askName('Uložiť sadu',tr.nkit&&tr.nkit!=='Mix'?tr.nkit:tr.name,n=>{ nat('mpcSendPads',{kits:true,name:n,items,pads16:!!tr.pads16}); tr.nkit=n; save(); }); }
 function natDefaultInst(tr){ if(!NATIVE) return; const p=natPlugins.find(x=>x.inst&&/korgus inspir/i.test(x.name))||natPlugins.find(x=>x.inst&&/korgus/i.test(x.name)&&!/sampler/i.test(x.name)); if(p) nat('trackPlugin',{track:tr.id,uid:p.uid,name:tr.name,quiet:true}); }
 function isInspire(tr){ const c=natTrackPlugins[tr.id]; return !!(c&&c.name&&/inspir/i.test(c.name)); }
 function natSmpSync(){ natSel(); if(typeof kbdSync==='function') kbdSync(); }
@@ -850,8 +850,10 @@ function setupNative(){
     pushUndo(); tr.smp=tr.smp||{}; tr.smpN=tr.smpN||{}; tr.smp[e.lane]=e.id; tr.smpN[e.lane]=String(e.name).slice(0,24); delete tr.nkit; save(); renderEditor(); drawArrange(); natSmpSync(); if(e.keep) sbAfterPick(tr,e.lane); else previewDrum(tr,e.lane,1); });
   onNat('kitImported',e=>{ const tr=song.tracks.find(t=>t.id===e.track); if(!tr) return; const ids=e.ids||[], n=ids.filter(Boolean).length;
     if(!n){ toast('V tomto priečinku nie sú žiadne zvuky.'); return; }
-    pushUndo(); tr.smp=tr.smp||{}; tr.smpN=tr.smpN||{}; ids.forEach((id,l)=>{ if(id){ tr.smp[l]=id; tr.smpN[l]=String(e.names[l]||'').replace(/^\d{1,2}[ _.-]+/,'').slice(0,24); } });
-    delete tr.nkit; save(); renderEditor(); drawArrange(); natSmpSync(); previewDrum(tr,0,1); toast('Súprava <b>'+esc(e.name)+'</b> natiahnutá ('+n+' zvukov). Ctrl+Z vráti späť.'); });
+    pushUndo(); tr.smp=tr.smp||{}; tr.smpN=tr.smpN||{};
+    if(e.kit){ tr.smp={}; tr.smpN={}; tr.dset={}; Object.keys(e.dset||{}).forEach(k=>{ tr.dset[k]=e.dset[k]; }); if(e.pads16) tr.pads16=true; else delete tr.pads16; }   // sada z Korgusa: presne ako bola ulozena
+    ids.forEach((id,l)=>{ if(id){ tr.smp[l]=id; tr.smpN[l]=String(e.names[l]||'').replace(/^\d{1,2}[ _.-]+/,'').slice(0,24); } });
+    if(e.kit) tr.nkit=e.name; else delete tr.nkit; save(); renderEditor(); drawArrange(); natSmpSync(); previewDrum(tr,0,1); toast('Súprava <b>'+esc(e.name)+'</b> natiahnutá ('+n+' zvukov). Ctrl+Z vráti späť.'); });
   previewDrum=function(tr,l,v){ const sm=smpOf(tr,l); if(sm) nat('drumHit',{track:tr.id,id:sm.id,vel:v===2?1:.62,lane:l}); else natNoteShort(tr,DRUMS[l][1],v===2?1:.62); };
   preview=function(tr,p){ natNoteShort(tr,p,.8); };
   recOn=function(){ if(!rec||!playing) return false;
