@@ -740,7 +740,7 @@ function onNat(ev,fn){ if(NATIVE) window.__JUCE__.backend.addEventListener(ev,fn
 let natPlugins=[], natTrackPlugins={}, natLast={pos:0,t:0}, songPushT=null;
 function songForEngine(){
   return {masterVol:song.masterVol==null?1:song.masterVol,aux:auxArr().map(a=>({vol:a.vol})),byp:song.byp||{},tempoMap:song.tempoLane&&song.tempoLane.pts.length?song.tempoLane.pts.map(q=>[q[0],Math.round((TMIN+q[1]*(TMAX-TMIN))*100)/100]):[],tempo:song.tempo,bars:song.bars,keyK:song.keyK==null?-1:song.keyK,keyM:song.keyM?1:0,chords:(song.chords||[]).map(c=>({s:c.s,c:c.c})),locL:song.locL,locR:song.locR,loopOn:song.loopOn,click:song.click,swing:song.swing,groups:(song.groups||[]).map(g=>({id:g.id,vol:g.vol==null?1:g.vol,pan:g.pan||0,mute:!!g.mute,solo:!!g.solo,send:g.send||[0,0]})),
-    tracks:song.tracks.map(t=>({id:t.id,name:t.name,type:t.type,out:t.out&&(song.groups||[]).some(g=>g.id===t.out)?t.out:'',vol:t.vol,pan:t.pan||0,mute:t.mute,solo:t.solo,sc:!!t.sc,send:t.send||[0,0],mon:!!t.mon,inp:t.inp||'0',mpc:!!t.mpc,lead:t.mpc?(mpcCfg.lat||0):0,mpcCh:t.mpc?(mpcCfg.ch||1):(t.mpcCh||0),ret:t.mpc&&natSecIn>=0?natSecIn+'+'+(natSecIn+1):'',midiCh:t.midiCh||1,smp:t.smp||{},dset:t.dset||{},auto:(t.autoR===false?[]:(t.auto||[])).filter(a=>!a.rec).map(a=>({t:a.t,w:a.w||0,i:a.i||0,pts:a.pts})),parts:t.follow&&t.type==='synth'?followParts(t):drumPartsMuted(t)}))};
+    tracks:song.tracks.map(t=>({id:t.id,name:t.name,type:t.type,out:t.out&&(song.groups||[]).some(g=>g.id===t.out)?t.out:'',vol:t.vol,pan:t.pan||0,mute:t.mute,solo:t.solo,sc:!!t.sc,send:t.send||[0,0],mon:!!t.mon,inp:t.inp||'0',mpc:!!t.mpc,lead:t.mpc?(mpcCfg.lat||0):0,mpcCh:t.mpc?(mpcCfg.ch||1):(t.mpcCh||0),ret:t.mpc&&natSecIn>=0?natSecIn+'+'+(natSecIn+1):'',midiCh:t.midiCh||1,smp:t.mpc?{}:(t.smp||{}),dset:t.dset||{},auto:(t.autoR===false?[]:(t.auto||[])).filter(a=>!a.rec).map(a=>({t:a.t,w:a.w||0,i:a.i||0,pts:a.pts})),parts:t.follow&&t.type==='synth'?followParts(t):drumPartsMuted(t)}))};
 }
 // akordova stopa: stopa so zapnutym „Sleduje akordy“ hra noty prisposobene akordom (ulozene noty sa nemenia)
 function chordRootAt(st){ const cs=chordsSorted(); let c=null; cs.forEach(q=>{ if(q.s<=st) c=q; }); const r=c?parseChord(c.c):null; return r?r.root:null; }
@@ -825,7 +825,8 @@ function setupNative(){
     lastStep=-1; onStep(); updTransport(); save(); };
   setPos=function(s){ s=clamp(s,0,song.bars*SPB-1); song.pos=s; playStep=s; natLast={pos:s,t:performance.now()};
     nat('transport',{cmd:'setPos',pos:s}); lastStep=-1; onStep(); save(); };
-  smpOf=function(tr,l){ const id=tr.smp&&tr.smp[l]; return id?{id,name:(tr.smpN&&tr.smpN[l])||'Vlastný zvuk'}:null; };
+  smpOf=function(tr,l){ if(tr.mpc) return null;   // stopa MPC: zvuky su len v MPC, Korgus nehra vlastne
+    const id=tr.smp&&tr.smp[l]; return id?{id,name:(tr.smpN&&tr.smpN[l])||'Vlastný zvuk'}:null; };
   smpButton=function(tr,l){ if(smpOf(tr,l)){ pushUndo(); delete tr.smp[l]; if(tr.smpN) delete tr.smpN[l]; save(); renderEditor(); natSmpSync(); return; } smpBrowser(tr,l); };
   onNat('sampleImported',e=>{ const tr=song.tracks.find(t=>t.id===e.track); if(!tr) return;
     if(e.error){ dialog('Vlastný zvuk','<p>Tento súbor sa nedá prečítať. Použi WAV alebo MP3.</p>'); return; }
@@ -1319,7 +1320,7 @@ async function decodeSamples(){
   for(const id of Object.keys(sampleStore)){ if(sampleBufs[id]) continue;
     try{sampleBufs[id]=await ac.decodeAudioData(b64ToBuf(sampleStore[id].b64));}catch(e){} }
 }
-function smpOf(tr,l){const id=tr.smp&&tr.smp[l]; return id&&sampleStore[id]?{id,name:sampleStore[id].name,buf:sampleBufs[id]}:null;}
+function smpOf(tr,l){if(tr.mpc) return null; const id=tr.smp&&tr.smp[l]; return id&&sampleStore[id]?{id,name:sampleStore[id].name,buf:sampleBufs[id]}:null;}
 let smpTarget=null;
 function smpButton(tr,l){
   if(smpOf(tr,l)){pushUndo(); delete tr.smp[l]; saveSamples(); save(); renderEditor(); return;}
