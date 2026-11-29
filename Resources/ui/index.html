@@ -5591,8 +5591,6 @@ function mpcFreezeEnd(ok){ const f=mpcFrz; mpcFrz=null; if(!f) return;
   renderAll(); save(); }
 /* MPC zapojene: ukazovatel v hornej liste a automaticke nastavenie (MIDI vystup, pady na bicie) */
 function mpcAuto(){ const on=(natMidiDevs||[]).some(d=>/mpc/i.test(d.name||''));
-  let ind=$('mpcInd'); if(!ind){ const v=document.querySelector('#tbVer'); if(v&&v.parentNode){ ind=document.createElement('span'); ind.id='mpcInd'; ind.textContent='MPC'; ind.onclick=()=>midiDialog(); v.parentNode.insertBefore(ind,v.nextSibling); } }
-  if(ind){ ind.hidden=!on; mpcIndUpd(); }
   if(on&&!mpcAuto.done&&NATIVE){ mpcAuto.done=true; if(!mpcCfg.out) nat('midiOutputs',{}); setTimeout(()=>{ try{ mpcSyncSend(); mpcPadSync.k=null; mpcPadSync(); }catch(_){ } },600); } }
 /* Poslat do MPC / Nacitat z MPC (karta MPC cez USB) */
 let mpcAfterDir=null;
