@@ -492,6 +492,7 @@ svg.mi{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4;str
 .ntr .tg.pwr{width:24px} .ntr .tg.pwr.off{color:#6b7889;border-color:rgba(255,255,255,.06)} .ntr .tg.fxn{width:30px;font-size:11px}
 .fxpop{position:fixed;z-index:60;background:#1f2833;border:1px solid #3a4757;border-radius:3px;padding:4px;display:flex;flex-direction:column;gap:3px;box-shadow:0 4px 14px rgba(0,0,0,.4)}
 .fxpop .r{display:flex;gap:3px;align-items:center}
+#mpcBox button,#mlGo,#mlHelp{white-space:nowrap;flex:none}
 #mpcInd{pointer-events:auto;margin-left:8px;padding:1px 6px;border:1px solid #4f6f91;border-radius:2px;font-size:10px;color:#c9d6e6;cursor:pointer;vertical-align:middle} #mpcInd.on{background:#2d4362;border-color:#6f8fb1;color:#fff}
 .ntr .rgrip{position:absolute;left:0;right:0;bottom:0;height:5px;cursor:ns-resize;z-index:2}
 .ntr .rgrip:hover{background:rgba(201,162,74,.35)}
@@ -5466,12 +5467,13 @@ function midiCcIn(e){
   });
 }
 let mlParams=[];
+function mlHelpDlg(){ dialog('MIDI ovládače','<p>Priraď gombíky, fádre a tlačidlá MIDI ovládača k hlasitosti, efektom a prehrávaniu. Vyber, čo chceš ovládať, klikni <b>Učiť sa</b> a pohni ovládačom.</p><div class="row"><span style="flex:1"></span><button onclick="midiDialog()">Späť</button></div>'); }
 function midiDialog(){
   const tr=song.tracks[selT], maps=midiMaps();
   const tOpts=Object.entries(MIDI_GLOBAL).map(([k,n])=>`<option value="g:${k}">${esc(n)}</option>`).join('');
   const trOpts=song.tracks.map(t=>`<optgroup label="${esc(t.name)}">${[['vol','hlasitosť'],['pan','panoráma'],['mute','stlmiť'],['solo','sólo']].map(([k,n])=>`<option value="t:${k}:${t.id}">${esc(t.name)} – ${n}</option>`).join('')}</optgroup>`).join('');
-  dialog('MIDI ovládače (learn)',`<p>Priraď gombíky, fádre a tlačidlá MIDI ovládača k hlasitosti, efektom a prehrávaniu. Vyber, čo chceš ovládať, klikni <b>Učiť sa</b> a pohni ovládačom.</p>
-    <div class="frow"><label>Ovládať</label><select id="mlSel" style="flex:1;min-width:320px"><optgroup label="Prehrávanie a Master">${tOpts}</optgroup>${trOpts}<optgroup id="mlPar" label="Efekty a nástroj – ${esc(tr?tr.name:'')}"></optgroup></select><button id="mlGo">Učiť sa</button></div>
+  dialog('MIDI ovládače',`
+    <div class="frow"><label>Ovládať</label><select id="mlSel" style="flex:1;min-width:0"><optgroup label="Prehrávanie a Master">${tOpts}</optgroup>${trOpts}<optgroup id="mlPar" label="Efekty a nástroj – ${esc(tr?tr.name:'')}"></optgroup></select><button id="mlGo">Učiť sa</button><button id="mlHelp" title="Ako priradiť ovládač">?</button></div>
     <p id="mlStatus" style="color:#2d4362;margin:4px 0 8px">${midiLearn?'Čakám na ovládač…':'&nbsp;'}</p>
     <div id="mlList" style="max-height:260px;overflow:auto">${maps.length?maps.map((m,k)=>`<div class="row" style="gap:8px;padding:2px 0"><span style="width:150px;color:#2d4362">${esc(midiSrcName(m))}</span><span style="flex:1">${esc(midiTargetName(m))}</span><button class="mlDel" data-k="${k}" title="Zrušiť priradenie">×</button></div>`).join(''):'<p style="color:#2d4362">Zatiaľ nič nie je priradené.</p>'}</div>
     <div class="row"><span style="flex:1"></span><button id="mlClose">Zavrieť</button></div>`);
@@ -5479,6 +5481,7 @@ function midiDialog(){
   if(tr&&NATIVE){ const tp=natTrackPlugins[tr.id]||{}; autoParamReq={track:tr.id,left:0,ml:true};
     if(tp.uid){ autoParamReq.left++; nat('getParams',{track:tr.id,w:0}); }
     (tp.fx||[]).forEach((f,k)=>{ if(f){ autoParamReq.left++; nat('getParams',{track:tr.id,w:k+1}); } }); }
+  $('mlHelp').onclick=()=>mlHelpDlg();
   $('mlGo').onclick=()=>{ const v=$('mlSel').value, o=$('mlSel').selectedOptions[0]; let t;
     if(v.startsWith('g:')) t={t:v.slice(2)};
     else if(v.startsWith('t:')){ const [,k,id]=v.split(':'); t={t:k,tr:id}; }
@@ -5513,20 +5516,17 @@ function mpcSyncSend(){ if(!NATIVE) return; nat('midiSync',{mode:mpcSyncMode(),o
   nat('drumOutMap',{map:dm}); nat('mpcLatency',{ms:0}); nat('midiNoteOut',{out:song.tracks.some(t=>t.mpcCh||t.mpc)?(mpcCfg.out||''):''}); mpcTrackSend(); }
 function mpcSection(){
   const box=document.createElement('div'); box.id='mpcBox';
-  box.innerHTML=`<h3 style="margin:14px 0 6px;font-size:13px">AKAI MPC Sample</h3>
-    <p style="margin:0 0 6px">Na MPC v <b>MIDI Config</b> nastav <b>MIDI Port = USB</b> a <b>Pad MIDI Out = Always</b>. Pady fungujú hneď, v hociktorej banke A – H.</p>
-    <div class="frow"${song.tracks.some(t=>t.mpc)?' hidden':''}><label style="white-space:nowrap;width:auto"><input type="checkbox" id="mpcPads"${mpcCfg.pads?' checked':''}> Pady hrajú bicie (na bicej stope)</label>
-</div>
-    <div class="frow"><label>Synchronizácia</label><select id="mpcSync" style="flex:1" title="Platí, keď je na stope MPC zapnuté SYNC"><option value="1">Korgus vedie – posiela tempo, Play a Stop (MIDI Clock)</option><option value="2">Ovládač vedie – Korgus preberá tempo, Play a Stop</option></select></div>
-    <div class="frow"><label style="white-space:nowrap;width:auto"><input type="checkbox" id="mpcWait"${mpcCfg.wait!==false?' checked':''}> Keď Korgus vedie, počká na zvuk z MPC (posun podľa Oneskorenie MPC)</label></div>
-    <div class="frow" id="mpcOutRow"><label>MIDI výstup</label><select id="mpcOut" style="flex:1"><option value="">(načítavam…)</option></select>
-      <label style="width:auto;margin-left:8px">Kanál</label><select id="mpcCh">${[...Array(16)].map((_,k)=>`<option value="${k+1}"${(mpcCfg.ch||1)===k+1?' selected':''}>${k+1}</option>`).join('')}</select></div>
-    <div class="frow"><label>Oneskorenie MPC</label><input type="range" id="mpcLat" min="0" max="400" step="1" value="${mpcCfg.lat||0}" style="flex:1"><span id="mpcLatTx" style="width:52px;text-align:right">${mpcCfg.lat||0} ms</span><button id="mpcMeasure">Zmerať</button></div>
-    <div class="frow"><label style="white-space:nowrap;width:auto"><input type="checkbox" id="mpcSecs"${mpcCfg.secs?' checked':''}> Živé hranie: pady 1 – 16 spúšťajú sekcie piesne (Intro, Sloha, Refrén…)</label></div>
-    <div class="frow"><label>Priečinok MPC</label><span id="mpcDirTx" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(mpcCfg.dir||'(nevybraný – zapoj MPC cez USB a vyber jeho kartu)')}</span><button id="mpcDirGo">Vybrať…</button></div>
-    <div class="frow"><label>Poslať do MPC</label><button id="mpcSendMix" title="Úsek medzi lokátormi L – R zmiešaný do jedného WAV">Úsek L – R</button><button id="mpcSendStems" title="Každá stopa zvlášť ako WAV (od začiatku po koniec piesne)">Každú stopu</button><button id="mpcSendPads" title="Zvuky padov vybranej bicej stopy ako WAV (01 Kick.wav …)">Zvuky padov</button>
-      <span style="flex:1"></span><button id="mpcLoadKit" title="Načíta priečinok so samplami z MPC na 16 padov vybranej bicej stopy">Načítať kit z MPC…</button><button id="mpcHelp" title="Čo všetko MPC s Korgusom vie">?</button></div>
-    <div id="mpcGrid" title="Pady MPC Sample – rozsvietia sa pri údere">${mpcGridHtml()}</div>`;
+  const hasT=song.tracks.some(t=>t.mpc), ck=(id,on,txt)=>`<div class="frow"><label style="white-space:nowrap;width:auto"><input type="checkbox" id="${id}"${on?' checked':''}> ${txt}</label></div>`;
+  box.innerHTML=`<div class="frow" style="margin-top:14px"><h3 style="margin:0;font-size:13px;font-weight:normal;flex:1">AKAI MPC Sample</h3><button id="mpcHelp" title="Ako zapojiť a čo všetko MPC s Korgusom vie">?</button></div>
+    <div class="frow" id="mpcOutRow"><label>MIDI výstup</label><select id="mpcOut" style="flex:1"><option value="">(načítavam…)</option></select></div>
+    <div class="frow"><label>MIDI kanál</label><select id="mpcCh" style="flex:1">${[...Array(16)].map((_,k)=>`<option value="${k+1}"${(mpcCfg.ch||1)===k+1?' selected':''}>${k+1}</option>`).join('')}</select></div>
+    <div class="frow"><label>Synchronizácia</label><select id="mpcSync" style="flex:1" title="Zapína sa tlačidlom SYNC na stope MPC"><option value="1">Korgus vedie</option><option value="2">MPC vedie</option></select></div>
+    <div class="frow"><label>Oneskorenie</label><input type="range" id="mpcLat" min="0" max="400" step="1" value="${mpcCfg.lat||0}" style="flex:1"><span id="mpcLatTx" style="width:52px;text-align:right">${mpcCfg.lat||0} ms</span><button id="mpcMeasure">Zmerať</button></div>
+    ${ck('mpcWait',mpcCfg.wait!==false,'Korgus počká na zvuk z MPC')}
+    ${hasT?'':ck('mpcPads',mpcCfg.pads,'Pady hrajú bicie na vybranej bicej stope')}
+    ${ck('mpcSecs',mpcCfg.secs,'Pady 1 – 16 spúšťajú sekcie piesne')}
+    <div class="frow"><label>Priečinok MPC</label><span id="mpcDirTx" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(mpcCfg.dir||'(nevybraný)')}</span><button id="mpcDirGo">Vybrať…</button></div>
+    <div class="frow"><label>Poslať do MPC</label><button id="mpcSendMix">Úsek L – R</button><button id="mpcSendStems">Stopy</button><button id="mpcSendPads">Zvuky padov</button><span style="flex:1"></span><button id="mpcLoadKit" title="Načíta priečinok so samplami z MPC na pady vybranej bicej stopy">Načítať kit…</button></div>`;
   const list=$('mlList'); if(!list||!list.parentNode) return; list.parentNode.insertBefore(box,list.nextSibling);
   $('mpcSync').value=String(mpcCfg.sync||1);
   $('mpcCh').onchange=e=>{ mpcCfg.ch=+e.target.value; mpcSave(); song.tracks.forEach(t=>{ if(t.mpcCh) t.mpcCh=mpcCfg.ch; }); save(); };
@@ -5536,7 +5536,7 @@ function mpcSection(){
   $('mpcLoadKit').onclick=()=>{ const tr=targetTrack(); if(!tr||tr.type!=='drum'){ toast('Najprv vyber bicu stopu.'); return; } nat('mpcPickDir',{path:mpcCfg.dir||'',why:'kit'}); };
   $('mpcHelp').onclick=()=>mpcHelpDlg(); $('mpcMeasure').onclick=()=>mpcMeasure();
   $('mpcLat').oninput=e=>{ mpcCfg.lat=+e.target.value; $('mpcLatTx').textContent=mpcCfg.lat+' ms'; mpcSave(); pushSong(); nat('mpcClockLead',{ms:mpcCfg.wait!==false?mpcCfg.lat:0}); };
-  $('mpcPads').onchange=e=>{ mpcCfg.pads=e.target.checked; mpcSave(); mpcPadSync.k=null; mpcPadSync(); };
+  if($('mpcPads')) $('mpcPads').onchange=e=>{ mpcCfg.pads=e.target.checked; mpcSave(); mpcPadSync.k=null; mpcPadSync(); };
   $('mpcSync').onchange=e=>{ mpcCfg.sync=+e.target.value; mpcSave(); mpcSyncSend(); };
   $('mpcWait').onchange=e=>{ mpcCfg.wait=e.target.checked; mpcSave(); mpcSyncSend(); };
   $('mpcOut').onchange=e=>{ mpcCfg.out=e.target.value; mpcCfg.outName=e.target.selectedOptions[0].textContent; mpcSave(); mpcSyncSend(); };
@@ -5621,18 +5621,16 @@ function mpcChopped(e){ const q=chopReq; chopReq=null; if(!q) return; if(e.error
   const ti=song.tracks.indexOf(q.tr); song.tracks.splice(ti+1,0,t); save(); renderAll(); if(typeof natSmpSync==='function') natSmpSync();
   toast('Klip je nasekaný na '+ids.length+' padov novej stopy <b>'+esc(t.name)+'</b>. Hraj ich z MPC alebo myšou.'); }
 function mpcHelpDlg(){ dialog('AKAI MPC a Korgus',`<ul style="margin:0 0 8px 18px;padding:0">
-  <li><b>Pady → bicie:</b> pady hrajú vybranú bicu stopu. Prepínač 9 / 16 v bubeníkovi dá 16 padov ako na MPC.</li>
-  <li><b>Hrať na MPC:</b> pravý klik na stopu → Hrať na MPC. Noty stopy idú cez MIDI výstup do MPC a MPC ich hrá svojimi zvukmi (bicie na pady). Kanál nastavíš tu.</li>
-  <li><b>Zvuk z MPC:</b> v Nastavenia → Zvuk zvoľ Druhý vstup = MPC. Hlavná karta ostane na ASIO a z MPC nahráš do audio stopy.</li>
-  <li><b>Poslať do MPC / Načítať kit z MPC:</b> MPC zapoj cez USB a otvor jeho kartu (prenos súborov), potom vyber priečinok.</li>
-  <li><b>Nasekať na pady:</b> pravý klik na audio klip → Nasekať na 16 padov. Rozdelí ho podľa úderov.</li>
-  <li><b>Živé hranie:</b> pady 1 – 16 spúšťajú sekcie piesne v poradí.</li>
-  <li><b>Gombíky MPC:</b> hore v tomto okne vyber, čo chceš ovládať (hlasitosť, efekt, parameter Inspirie), klikni Učiť sa a pohni gombíkom. Zmeny nahráš ako automatizáciu tlačidlom W.</li>
-  <li><b>Oneskorenie MPC:</b> ak bicie z MPC zaznejú o chlp neskôr ako ostatné stopy, posuň posuvník – Korgus posiela noty do MPC o toľko skôr.</li>
-  <li><b>Údery z padov pri nahrávaní</b> sa zapíšu do mriežky bubeníka (na najbližší krok); pri nástroji ich zarovná AQ.</li>
-  <li><b>Tlak na pad:</b> Inspiria pri silnejšom tlaku (aftertouch) zjasní zvuk a pridá vibrato.</li>
-  <li><b>Play / Stop z MPC:</b> Synchronizácia = Ovládač vedie.</li>
-  <li><b>Zachytiť zahrané:</b> Shift+R alebo pravý klik na Rec – vloží aj to, čo si zahral na padoch bez nahrávania.</li></ul>
+  <li><b>Zapojenie:</b> MPC cez USB. Na MPC v MIDI Config nastav MIDI Port = USB, Pad MIDI Out = Always, MIDI In Channel = 1 (ako Kanál tu).</li>
+  <li><b>Stopa MPC:</b> + MPC pridá stopu. Noty z nej hrá MPC, údery z MPC sa zapisujú len do nej a zvuk MPC sa vracia cez Druhý vstup (Nastavenia → Zvuk).</li>
+  <li><b>SYNC</b> na stope MPC zapne synchronizáciu (tempo, Play a Stop). Kto vedie, nastavíš tu.</li>
+  <li><b>Zmerať</b> zistí oneskorenie MPC – noty idú do MPC o toľko skôr a Korgus pri SYNC počká na zvuk z MPC.</li>
+  <li><b>Pady hrajú bicie:</b> bez stopy MPC hrajú pady vybranú bicu stopu zvukmi Korgusa.</li>
+  <li><b>Prehrať do MPC:</b> pravý klik na pad alebo audio klip pošle zvuk cez USB – na MPC zapni SAMPLE RECORD so zdrojom USB.</li>
+  <li><b>Poslať do MPC / Načítať kit:</b> MPC sa cez USB ukáže ako disk – vyber jeho priečinok.</li>
+  <li><b>Nasekať na pady:</b> pravý klik na audio klip → Nasekať na 16 padov.</li>
+  <li><b>Gombíky MPC:</b> hore vyber, čo ovládať, klikni Učiť sa a pohni gombíkom.</li>
+</ul>
   <div class="row"><span style="flex:1"></span><button onclick="$('dlgBack').hidden=true">Zavrieť</button></div>`); }
 // nakres padov ako na MPC: pad 1 vlavo dole, 13 – 16 hore
 const MPC_NM={36:['Kopák','Kick'],38:['Rytmičák','Snare'],42:['HH zatv.','HH closed'],46:['HH otv.','HH open'],39:['Tlesk','Clap'],37:['Rim','Rim'],45:['Tom nízky','Low tom'],50:['Tom vysoký','High tom'],
