@@ -1325,9 +1325,11 @@ juce::WebBrowserComponent::Options MainView::makeOptions()
                             })
         .withEventListener ("mpcSendPads", [this] (const juce::var& v)
                             {   // zvuky padov ako WAV do priecinka MPC ("01 Kick.wav" ...)
-                                const juce::File dir (v["dir"].toString());
+                                // kits = Uložiť sadu: Dokumenty/Korgus/Moje sady
+                                const juce::File dir ((bool) v.getProperty ("kits", false) ? myKitsDir().getFullPathName() : v["dir"].toString());
+                                if ((bool) v.getProperty ("kits", false)) dir.createDirectory();
                                 int written = 0;
-                                if (juce::File::isAbsolutePath (v["dir"].toString()))
+                                if (juce::File::isAbsolutePath (dir.getFullPathName()))
                                 {
                                     const auto sub = dir.getChildFile (juce::File::createLegalFileName (v.getProperty ("name", "Korgus kit").toString()));
                                     sub.createDirectory();
@@ -2999,6 +3001,17 @@ void MainView::onAudioChunk (const juce::var& v)
     auto f = tmp.getChildFile (juce::File::createLegalFileName (v["name"].toString()));
     f.replaceWithData (mb.getData(), mb.getSize());
     uploads.erase (up);
+    if (v.hasProperty ("lane"))
+    {   // sampel pretiahnuty z vonku na pad bicich
+        auto o = obj();
+        put (o, "track", v["track"].toString()); put (o, "lane", (int) v["lane"]);
+        put (o, "name", f.getFileNameWithoutExtension()); put (o, "keep", true);
+        const auto id = store->importFile (f);
+        if (id.isEmpty()) put (o, "error", true); else put (o, "id", id);
+        f.deleteFile();
+        emit ("sampleImported", o);
+        return;
+    }
     finishImport (f, v["track"].toString(), (double) v.getProperty ("bar", 0), true);
 }
 
@@ -4517,6 +4530,7 @@ void MainView::onFsList (const juce::var& v)
     juce::Array<juce::var> places;
     auto place = [&] (const juce::String& n, const juce::File& f) { if (f.isDirectory()) { auto e = obj(); put (e, "n", n); put (e, "p", f.getFullPathName()); places.add (e); } };
     if (drumLib.isDirectory()) place (sk ("Bicie Korgus"), drumLib);
+    place (sk ("Moje sady"), myKitsDir());
     place (sk ("Hudba"), juce::File::getSpecialLocation (juce::File::userMusicDirectory));
     place (sk ("Dokumenty"), juce::File::getSpecialLocation (juce::File::userDocumentsDirectory));
     place (sk ("Plocha"), juce::File::getSpecialLocation (juce::File::userDesktopDirectory));

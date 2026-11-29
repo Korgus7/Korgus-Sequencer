@@ -177,7 +177,8 @@ private:
     juce::AudioDeviceManager deviceManager;
     Engine engine;
     std::unique_ptr<SecondInput> secondIn = std::make_unique<SecondInput>();
-    juce::String mpcTrackId;   // stopa MPC (externy nastroj)   // druhy zvukovy vstup (Windows Audio)
+    juce::String mpcTrackId;
+    static juce::File myKitsDir() { return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Korgus").getChildFile ("Moje sady"); }   // stopa MPC (externy nastroj)   // druhy zvukovy vstup (Windows Audio)
     void openSecondInput (const juce::String& name, bool save, int bufferSize = -1);
     juce::AudioPluginFormatManager formatManager;
     juce::KnownPluginList knownPlugins;
