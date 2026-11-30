@@ -1,5 +1,12 @@
 #include "MainView.h"
 static void wavForMpc (const juce::File& f);   // WAV pre MPC bez JUNK (nizsie)
+// MPC Sample ukazuje samply len z karty v MPC-Sample/Samples - ak je vybrany koren karty alebo MPC-Sample, ide sa tam
+static juce::File mpcSamplesDir (const juce::File& d)
+{
+    if (d.getChildFile ("MPC-Sample").getChildFile ("Samples").isDirectory()) return d.getChildFile ("MPC-Sample").getChildFile ("Samples");
+    if (d.getFileName().equalsIgnoreCase ("MPC-Sample") && d.getChildFile ("Samples").isDirectory()) return d.getChildFile ("Samples");
+    return d;
+}
 #include <juce_cryptography/juce_cryptography.h>
 #include "BuiltinFx.h"
 #include "Autotune.h"
@@ -1342,14 +1349,14 @@ juce::WebBrowserComponent::Options MainView::makeOptions()
                                                       {
                                                           const auto d = fc.getResult();
                                                           if (sp == nullptr || ! d.isDirectory()) return;
-                                                          auto o = obj(); put (o, "path", d.getFullPathName()); put (o, "why", why);
+                                                          auto o = obj(); put (o, "path", (why == "kit" ? d : mpcSamplesDir (d)).getFullPathName()); put (o, "why", why);
                                                           sp->emit ("mpcDir", o);
                                                       });
                             })
         .withEventListener ("mpcSendPads", [this] (const juce::var& v)
                             {   // zvuky padov ako WAV do priecinka MPC ("01 Kick.wav" ...)
                                 // kits = Uložiť sadu: Dokumenty/Korgus/Moje sady
-                                const juce::File dir ((bool) v.getProperty ("kits", false) ? myKitsDir().getFullPathName() : v["dir"].toString());
+                                const juce::File dir ((bool) v.getProperty ("kits", false) ? myKitsDir() : mpcSamplesDir (juce::File (v["dir"].toString())));
                                 if ((bool) v.getProperty ("kits", false)) dir.createDirectory();
                                 int written = 0;
                                 if (juce::File::isAbsolutePath (dir.getFullPathName()))
@@ -3308,7 +3315,7 @@ void MainView::onExportWav (const juce::var& v)
                               job->launchThread();
                           };
     // priamo do suboru (napr. Poslat do MPC) alebo cez okno na ulozenie
-    if (juce::File::isAbsolutePath (v.getProperty ("path", "").toString())) { run (juce::File (v["path"].toString())); return; }
+    if (toMpc) { const juce::File pf (v["path"].toString()); run (mpcSamplesDir (pf.getParentDirectory()).getChildFile (pf.getFileName())); return; }
     chooser = std::make_unique<juce::FileChooser> (sk ("Export WAV"), juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("piesen.wav"), "*.wav");
     chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
                           [run] (const juce::FileChooser& fc) { run (fc.getResult()); });
@@ -4120,7 +4127,8 @@ void MainView::onExportStems (const juce::var& v)
                           };
     if (juce::File::isAbsolutePath (v.getProperty ("dir", "").toString()))
     {
-        const juce::File d (v["dir"].toString());
+        const juce::File d0 (v["dir"].toString());
+        const juce::File d = mpcSamplesDir (d0.getParentDirectory()).getChildFile (d0.getFileName());   // do MPC: MPC-Sample/Samples
         d.createDirectory();
         run (d);
         return;
