@@ -1099,7 +1099,8 @@ function setupNative(){
     const end=Math.ceil(part.start+part.len); if(end>song.bars) song.bars=Math.min(256,end);
     renderAll(); save();
   });
-  onNat('exported',e=>{ if(ttPending&&/\.mp4$/i.test(e.name||'')){ ttPending=false; if(e.ok){ toast('Video aj MP3 uložené: <b>'+esc(e.name)+'</b>'+(e.info?'<br>'+esc(e.info):'')); return; } } toast(e.ok?(/\.mp3$/i.test(e.name)?'MP3':/\.mp4$/i.test(e.name)?'Video':'WAV')+' uložený: <b>'+esc(e.name)+'</b>'+(e.info?'<br>'+esc(e.info):''):(e.info&&e.info!=='cancel'?esc(e.info):'Export sa nepodaril alebo bol zrušený.')); });
+  onNat('exported',e=>{ if(window._mpcSending){ window._mpcSending=false; toast(e.ok?'Poslané do MPC: <b>'+esc(e.name||'')+'</b><br>Na MPC: pad → SAMPLE SELECT → B2 (External) → MPC-Sample → Samples':'Do MPC sa nepodarilo poslať.'); return; }
+    if(ttPending&&/\.mp4$/i.test(e.name||'')){ ttPending=false; if(e.ok){ toast('Video aj MP3 uložené: <b>'+esc(e.name)+'</b>'+(e.info?'<br>'+esc(e.info):'')); return; } } toast(e.ok?(/\.mp3$/i.test(e.name)?'MP3':/\.mp4$/i.test(e.name)?'Video':'WAV')+' uložený: <b>'+esc(e.name)+'</b>'+(e.info?'<br>'+esc(e.info):''):(e.info&&e.info!=='cancel'?esc(e.info):'Export sa nepodaril alebo bol zrušený.')); });
   onNat('songLoaded',e=>{ try{ const s=normalize(JSON.parse(e.text)); pushUndo(); if(playing) stop(); song=s; songReset(); lyrHide=false; applySongKey(); setTimeout(refSync,0); selT=0; selPart=null; closeEditor(); renderAll(); save(); natSel(); natNeedPeaks(); }
     catch(err){ dialog('Chyba','<p>Tento súbor sa nedá otvoriť.</p>'); } });
 }
@@ -5597,14 +5598,14 @@ function mpcAuto(){ const on=(natMidiDevs||[]).some(d=>/mpc/i.test(d.name||''));
 let mpcAfterDir=null;
 function mpcNeedDir(fn){ if(mpcCfg.dir){ fn(mpcCfg.dir); return; } mpcAfterDir=fn; nat('mpcPickDir',{path:'',why:'send'}); }
 function mpcSongName(){ return String(song.title||song.name||'Korgus').replace(/[\\/:*?"<>|]/g,'').trim()||'Korgus'; }
-function mpcSend(kind){ mpcNeedDir(dir=>{
+function mpcSend(kind){ mpcNeedDir(dir=>{ window._mpcSending=true;
   const sep=dir.includes('\\')?'\\':'/', nm=mpcSongName();
   if(kind==='mix'){ const L=song.locL||0, R=song.locR>L?song.locR:L+16*SPB; nat('exportWav',{start:L,end:R,path:dir+sep+nm+' L-R.wav'}); toast('Posielam úsek L – R do MPC…'); }
   else if(kind==='stems'){ nat('exportStems',{end:Math.max(16,(song.bars||16)*SPB),dir:dir+sep+nm+' stopy'}); toast('Posielam stopy do MPC…'); }
-  else { const tr=kind&&kind.id?kind:targetTrack(); if(!tr||tr.type!=='drum'){ toast('Najprv vyber bicu stopu.'); return; }
+  else { const tr=kind&&kind.id?kind:targetTrack(); if(!tr||tr.type!=='drum'){ window._mpcSending=false; toast('Najprv vyber bicu stopu.'); return; }
     const po=tr.pads16?PAD_ORDER16:PAD_ORDER, items=[];
     po.forEach(l=>{ const sm=smpOf(tr,l); if(sm) items.push({id:sm.id,name:padName(tr,l),n:padNum(tr,l)}); });
-    if(!items.length){ toast('Na padoch nie sú zvuky.'); return; }
+    if(!items.length){ window._mpcSending=false; toast('Na padoch nie sú zvuky.'); return; }
     items.sort((a,b)=>a.n-b.n); nat('mpcSendPads',{dir,name:kind&&kind.id?(tr.nkit&&tr.nkit!=='Mix'?tr.nkit:tr.name):nm+' - '+tr.name,items}); } }); }
 
 function mpcDirIn(e){
@@ -5629,7 +5630,7 @@ function mpcHelpDlg(){ dialog('AKAI MPC a Korgus',`<ul style="margin:0 0 8px 18p
   <li><b>Zmerať</b> zistí oneskorenie MPC – noty idú do MPC o toľko skôr a Korgus pri SYNC počká na zvuk z MPC.</li>
   <li><b>Pady hrajú bicie:</b> bez stopy MPC hrajú pady vybranú bicu stopu zvukmi Korgusa.</li>
   <li><b>Prehrať do MPC:</b> pravý klik na pad alebo audio klip pošle zvuk cez USB – na MPC zapni SAMPLE RECORD so zdrojom USB.</li>
-  <li><b>Poslať do MPC / Načítať kit:</b> MPC sa cez USB ukáže ako disk – vyber jeho priečinok.</li>
+  <li><b>Poslať do MPC / Načítať kit:</b> na MPC SHIFT + PAD 16 → SD Card Access, karta sa ukáže ako disk – vyber ju. Korgus ukladá do MPC-Sample\\Samples. Potom kartu vysuň, ukonči SD Card Access a na MPC: pad → SAMPLE SELECT → B2 (External) → MPC-Sample → Samples.</li>
   <li><b>Nasekať na pady:</b> pravý klik na audio klip → Nasekať na 16 padov.</li>
   <li><b>Gombíky MPC:</b> hore vyber, čo ovládať, klikni Učiť sa a pohni gombíkom.</li>
 </ul>
