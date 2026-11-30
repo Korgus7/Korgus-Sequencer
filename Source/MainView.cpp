@@ -1,4 +1,5 @@
 #include "MainView.h"
+static void wavForMpc (const juce::File& f);   // WAV pre MPC bez JUNK (nizsie)
 #include <juce_cryptography/juce_cryptography.h>
 #include "BuiltinFx.h"
 #include "Autotune.h"
@@ -1359,7 +1360,7 @@ juce::WebBrowserComponent::Options MainView::makeOptions()
                                         for (auto& old : sub.findChildFiles (juce::File::findFiles, false))
                                             if (juce::StringArray { "wav", "mp3", "ogg", "flac", "aif", "aiff", "json" }.contains (old.getFileExtension().substring (1).toLowerCase())) old.deleteFile();
                                     sub.createDirectory();
-                                    juce::Array<juce::var> kitPads;
+                                    juce::Array<juce::var> kitPads; juce::Array<juce::File> mpcFiles;
                                     if (auto* a = v["items"].getArray())
                                         for (auto& it : *a)
                                         {
@@ -1373,12 +1374,13 @@ juce::WebBrowserComponent::Options MainView::makeOptions()
                                                                                               .withNumChannels (buf->getNumChannels()).withBitsPerSample (24)) : nullptr;
                                             if (w != nullptr && w->writeFromAudioSampleBuffer (*buf, 0, buf->getNumSamples()))
                                             {
-                                                ++written;
+                                                ++written; mpcFiles.add (f);
                                                 auto pd = obj(); put (pd, "file", f.getFileName()); put (pd, "lane", it.getProperty ("lane", -1));
                                                 if (it.hasProperty ("ds")) put (pd, "ds", it["ds"]);
                                                 kitPads.add (pd);
                                             }
                                         }
+                                    if (! kits) for (auto& mf : mpcFiles) wavForMpc (mf);   // subory uz zatvorene
                                     if (kits)
                                     {   // nastavenia padov (ladenie, hlasitost, panorama...) pre Natiahnut sadu
                                         auto kj = obj(); put (kj, "pads16", v.getProperty ("pads16", false)); put (kj, "pads", kitPads);
@@ -3243,13 +3245,40 @@ namespace
     };
 }
 
+// WAV pre AKAI MPC: bez chunku JUNK pred 'fmt ' (MPC Sample taky subor nezobrazi), inak bez zmeny
+static void wavForMpc (const juce::File& f)
+{
+    juce::MemoryBlock mb;
+    if (! f.loadFileAsData (mb) || mb.getSize() < 20) return;
+    auto* d = static_cast<const uint8_t*> (mb.getData());
+    if (std::memcmp (d, "RIFF", 4) != 0 || std::memcmp (d + 8, "WAVE", 4) != 0) return;
+    juce::MemoryOutputStream out;
+    out.write ("RIFF", 4); out.writeInt (0); out.write ("WAVE", 4);
+    bool changed = false;
+    for (size_t i = 12; i + 8 <= mb.getSize();)
+    {
+        const uint32_t sz = (uint32_t) d[i + 4] | ((uint32_t) d[i + 5] << 8) | ((uint32_t) d[i + 6] << 16) | ((uint32_t) d[i + 7] << 24);
+        const size_t total = 8 + (size_t) sz + (sz & 1);
+        if (i + 8 + sz > mb.getSize()) return;
+        if (std::memcmp (d + i, "JUNK", 4) == 0) changed = true;
+        else out.write (d + i, juce::jmin (total, mb.getSize() - i));
+        i += total;
+    }
+    if (! changed) return;
+    auto res = out.getMemoryBlock();
+    const uint32_t riff = (uint32_t) res.getSize() - 8;
+    for (int k = 0; k < 4; ++k) static_cast<uint8_t*> (res.getData())[4 + k] = (uint8_t) (riff >> (8 * k));
+    f.replaceWithData (res.getData(), res.getSize());
+}
+
 void MainView::onExportWav (const juce::var& v)
 {
     if (exporting.load() || lastSong.isVoid()) return;
     const double end = juce::jmax (16.0, (double) v.getProperty ("end", 64));
     const double start = juce::jlimit (0.0, juce::jmax (0.0, end - 1.0), (double) v.getProperty ("start", 0.0));
     juce::Component::SafePointer<MainView> sp (this);
-    auto run = [sp, end, start] (juce::File f)
+    const bool toMpc = juce::File::isAbsolutePath (v.getProperty ("path", "").toString());
+    auto run = [sp, end, start, toMpc] (juce::File f)
                           {
                               if (sp == nullptr || f == juce::File()) return;
                               f = f.withFileExtension ("wav");
@@ -3266,8 +3295,9 @@ void MainView::onExportWav (const juce::var& v)
                               if (w == nullptr) return;
                               sp->engine.stop();
                               sp->exporting = true;
-                              auto* job = new ExportJob (sp->engine, std::move (sd), end, std::move (w), f, [sp, f] (bool good)
+                              auto* job = new ExportJob (sp->engine, std::move (sd), end, std::move (w), f, [sp, f, toMpc] (bool good)
                               {
+                                  if (good && toMpc) wavForMpc (f);
                                   if (sp == nullptr) return;
                                   sp->exporting = false;
                                   sp->lastSentPos = -1;
@@ -4074,8 +4104,11 @@ void MainView::onExportStems (const juce::var& v)
                               if (songs.empty()) return;
                               sp->engine.stop();
                               sp->exporting = true;
-                              auto* job = new StemsJob (sp->engine, std::move (songs), names, end, dir, [sp, dir] (int written)
-                              {
+                              const auto t0 = juce::Time::getCurrentTime() - juce::RelativeTime::seconds (5);
+                              auto* job = new StemsJob (sp->engine, std::move (songs), names, end, dir, [sp, dir, t0] (int written)
+                              {   // stopy do MPC: nove WAV bez JUNK
+                                  for (auto& wf : dir.findChildFiles (juce::File::findFiles, false, "*.wav"))
+                                      if (wf.getLastModificationTime() >= t0) wavForMpc (wf);
                                   if (sp == nullptr) return;
                                   sp->exporting = false;
                                   sp->lastSentPos = -1;
