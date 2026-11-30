@@ -1402,6 +1402,29 @@ juce::WebBrowserComponent::Options MainView::makeOptions()
                                 if (sec < 0) put (o, "error", err); else { put (o, "sec", sec); put (o, "dev", mpcOut->deviceName()); }
                                 emit ("mpcPlayed", o);
                             })
+        .withEventListener ("listKits",    [this] (const juce::var&)
+                            {   // ulozene sady (Dokumenty/Korgus/Moje sady)
+                                juce::Array<juce::var> names;
+                                auto dirs = myKitsDir().findChildFiles (juce::File::findDirectories, false);
+                                dirs.sort();
+                                for (auto& d : dirs) names.add (d.getFileName());
+                                auto o = obj(); put (o, "names", names); emit ("kits", o);
+                            })
+        .withEventListener ("mpcCopyKit",  [this] (const juce::var& v)
+                            {   // ulozena sada -> priecinok MPC (len zvuky)
+                                const auto src = myKitsDir().getChildFile (juce::File::createLegalFileName (v["name"].toString()));
+                                const juce::String dp = v["dir"].toString();
+                                int n = 0;
+                                if (src.isDirectory() && juce::File::isAbsolutePath (dp))
+                                {
+                                    const auto dst = juce::File (dp).getChildFile (src.getFileName());
+                                    dst.createDirectory();
+                                    for (auto& f : src.findChildFiles (juce::File::findFiles, false, "*.wav;*.mp3;*.aif;*.aiff;*.flac;*.ogg"))
+                                        if (f.copyFileTo (dst.getChildFile (f.getFileName()))) ++n;
+                                }
+                                auto o = obj(); put (o, "text", n > 0 ? sk ("Sada poslaná do MPC: ") + juce::String (n) + sk (" zvukov") : sk ("Sadu sa nepodarilo poslať do MPC."));
+                                emit ("toast", o);
+                            })
         .withEventListener ("chopClip",    [this] (const juce::var& v) { onChopClip (v); })
         .withEventListener ("importSample",[this] (const juce::var& v)
                             {
