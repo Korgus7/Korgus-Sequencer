@@ -15,6 +15,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: unzip
+        shell: bash
+        run: |
+          # novsie obrazy windows-latest uz unzip v Git Bash nemaju
+          if ! command -v unzip >/dev/null; then choco install unzip -y --no-progress; fi
+
       - name: ASIO SDK
         shell: bash
         run: |
