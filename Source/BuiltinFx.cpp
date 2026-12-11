@@ -188,6 +188,7 @@ public:
             auto cell = r.removeFromLeft (full * colWidth (i) / jmax (1, tot)).reduced (4, 0);
             if (params[i]->toggle) comps[i]->setBounds (cell.withY (top + 4).withHeight (26));
             else if (! params[i]->choices.isEmpty()) comps[i]->setBounds (cell.withHeight (26).withY (cell.getCentreY() - 20));
+            else if (calm) comps[i]->setBounds (cell.withSizeKeepingCentre (jmin (cell.getWidth(), 90), jmin (cell.getHeight(), 88)));   // o tretinu mensie
             else comps[i]->setBounds (cell);
         }
     }
@@ -195,6 +196,7 @@ public:
 private:
     int colWidth (size_t i) const { return segW[i] > 0 ? segW[i] : (params[i]->wide ? 128 : 92); }
     std::vector<int> segW;    // sirka stlpca pre prepinac (0 = bezny stlpec)
+    bool calm = false;        // mensie sive gombiky
     void buildHeader();
     void layoutHeader();
     void paintHeader (Graphics& g);
@@ -284,6 +286,7 @@ public:
     virtual std::vector<Preset> presets() const { return {}; }
     virtual bool presetsInHeader() const { return true; }     // false = predvolby su tlacidla v grafe
     virtual bool showHeader() const { return ! isInst; }
+    virtual bool calmKnobs() const { return false; }      // mensie sive gombiky (Korgus Master)
     double sampleRate() const { return rate; }
     FxParam* find (const String& id) const { for (auto* p : knobs) if (p->id == id) return p; return nullptr; }
     void applyPreset (const Preset& pr) { for (auto& [id, v] : pr.v) if (auto* q = find (id)) q->setFromUi (v); }
@@ -389,6 +392,7 @@ private:
 KnobEditor::KnobEditor (FxBase& p, const std::vector<FxParam*>& ps) : AudioProcessorEditor (p), fx (p)
 {
     for (auto* q : ps) if (q->inEditor) params.push_back (q);
+    calm = p.calmKnobs();
     const Colour text (0xffc9d2dc), steel (0xff2d4362), fill (0xff6f8fb3);
     for (auto* prm : params)
     {
@@ -435,9 +439,9 @@ KnobEditor::KnobEditor (FxBase& p, const std::vector<FxParam*>& ps) : AudioProce
             k->setDoubleClickReturnValue (true, prm->range.convertFrom0to1 (prm->defNorm));
             k->textFromValueFunction = [prm] (double v) { return prm->getText (prm->range.convertTo0to1 ((float) v), 0); };
             k->valueFromTextFunction = [] (const String& t) { return t.getDoubleValue(); };
-            k->setColour (Slider::rotarySliderFillColourId, fill);
-            k->setColour (Slider::rotarySliderOutlineColourId, steel);
-            k->setColour (Slider::thumbColourId, text);
+            k->setColour (Slider::rotarySliderFillColourId, calm ? Colour (0xff8b95a3) : fill);
+            k->setColour (Slider::rotarySliderOutlineColourId, calm ? Colour (0xff2c3138) : steel);
+            k->setColour (Slider::thumbColourId, calm ? Colour (0xffe6e8ec) : text);
             k->setColour (Slider::textBoxOutlineColourId, Colours::transparentBlack);
             k->setColour (Slider::textBoxTextColourId, text);
             auto* raw = k.get();
@@ -3375,7 +3379,7 @@ AudioProcessorEditor* ArpFx::createEditor() { return new ArpEditor (*this); }
 namespace mvcol
 {
     inline const Colour panel (0xff161c24), tile (0xff1f2630), steel (0xff2d4362), hover (0xff3a5478),
-                        gold (0xffc9a35a), text (0xffc9d2dc), dim (0xff8a96a6), warn (0xffd08070);
+                        gold (0xffc9a35a), text (0xffc9d2dc), dim (0xffb4bfcc), warn (0xffd08070);
 }
 
 inline const char* langText (const char* skText, const char* enText) { return appLang() == 1 ? enText : skText; }
@@ -3536,7 +3540,7 @@ class MeterDisplay final : public Component, public SettableTooltipClient, priva
 public:
     explicit MeterDisplay (MeterFx& f, bool embedded = false) : fx (f), emb (embedded)
     {
-        setTooltip (sk ("Merač hlasitosti: radar = hlasitosť za posledné 2 minúty, zelená = v cieli, žltá = hlasnejšie, modrá = tichšie."));
+        setTooltip (String::fromUTF8 (langText ("Radar: hlasitosť za posledné 2 minúty. INT = celková hlasitosť, TP = najvyššia špička (True Peak), M max = najhlasnejšie miesto, LRA = rozsah hlasitosti, PLR = špička mínus hlasitosť, Fáza = korelácia L/R.", "Radar: the loudness of the last 2 minutes. INT = integrated loudness, TP = highest true peak, M max = loudest moment, LRA = loudness range, PLR = peak to loudness, Phase = L/R correlation.")));
         for (int i = 0; i < 4; ++i)
         {
             auto* b = tg.add (new TextButton (fx.target->choices[i] + "  " + String ((int) MeterFx::targetLufs (i))));
@@ -3584,85 +3588,110 @@ private:
         if (v > T - 6.0f) return Colour (0xff6fa77c);        // v cieli
         return Colour (0xff4d7f96);                          // tichsie
     }
+    // farba pasma voci cielu (ako TC LM6): modra hlboko pod, tyrkysova, zelena, svetlozelena pri cieli, zlta nad, oranzova spicky
+    static Colour bandColour (float d)
+    {
+        if (d >= 6.0f)   return Colour (0xfff08a2c);
+        if (d >= 0.0f)   return Colour (0xfff2c12e);
+        if (d >= -6.0f)  return Colour (0xff79d957);
+        if (d >= -12.0f) return Colour (0xff2fbf6a);
+        if (d >= -18.0f) return Colour (0xff22b3b0);
+        return Colour (0xff2b8fd6);
+    }
     void paintRadar (Graphics& g)
     {
-        const float S = (float) radarSize(), cx = 8 + S * 0.5f, cy = 8 + S * 0.5f, R = S * 0.5f - 18, r0 = R * 0.2f;
+        const float S = (float) radarSize(), cx = 8 + S * 0.5f, cy = 8 + S * 0.5f, R = S * 0.5f - 36, r0 = R * 0.2f;
         const float T = fx.tgt(), lo = T - 30.0f, hi = T + 9.0f;
         auto rad = [&] (float v) { return r0 + (R - r0) * jlimit (0.0f, 1.0f, (v - lo) / (hi - lo)); };
-        g.setColour (Colour (0xff10161e)); g.fillEllipse (cx - R, cy - R, 2 * R, 2 * R);
-        // historia (posledne 2 minuty), najnovsie pri ruciCke
+        const float twoPi = MathConstants<float>::twoPi;
+        g.setColour (Colour (0xff06090d)); g.fillEllipse (cx - R, cy - R, 2 * R, 2 * R);
+        auto grid = [&] (Colour c, float w)
+        {
+            g.setColour (c);
+            for (float d : { -24.0f, -18.0f, -12.0f, -6.0f, 0.0f, 6.0f }) { const float rr = rad (T + d); g.drawEllipse (cx - rr, cy - rr, 2 * rr, 2 * rr, w); }
+            for (int k = 0; k < 12; ++k) { const float a = (float) k * twoPi / 12.0f; g.drawLine (cx + r0 * std::sin (a), cy - r0 * std::cos (a), cx + R * std::sin (a), cy - R * std::cos (a), w); }
+        };
+        grid (Colour (0x4d8c9eb3), 1.0f);   // svetla mriezka (vidno ju v prazdnom)
+        // historia (posledne 2 minuty), najnovsie hned za ruckou; jedna plocha s farbami v pasmach
         const int w = fx.radarW.load();
-        const float step = MathConstants<float>::twoPi / (float) MeterFx::radarN;
+        const float step = twoPi / (float) MeterFx::radarN;
+        Path area;
         for (int k = 0; k < MeterFx::radarN; ++k)
         {
             const float v = fx.radar[(size_t) k].load();
             if (v < -90.0f) continue;
             const float a0 = (float) k * step, rr = rad (v);
-            Path p; p.addPieSegment (cx - rr, cy - rr, 2 * rr, 2 * rr, a0, a0 + step * 1.05f, r0 / rr);
-            const int age = (w - k + MeterFx::radarN) % MeterFx::radarN;
-            g.setColour (levelColour (v, T).withAlpha (0.45f + 0.55f * (1.0f - (float) age / (float) MeterFx::radarN)));
-            g.fillPath (p);
+            area.addPieSegment (cx - rr, cy - rr, 2 * rr, 2 * rr, a0, a0 + step * 1.05f, r0 / rr);
         }
-        // kruhy: ciel, -6, -12, -18 a popisy
-        g.setFont (FontOptions (11.0f));
-        for (float d : { 0.0f, -6.0f, -12.0f, -18.0f, -24.0f })
+        ColourGradient cg (bandColour (-30.0f), cx, cy, bandColour (-30.0f), cx + R, cy, true);
+        cg.clearColours();
+        cg.addColour (0.0, bandColour (-30.0f));
+        for (float d : { -18.0f, -12.0f, -6.0f, 0.0f, 6.0f })
         {
-            const float rr = rad (T + d);
-            g.setColour (d == 0 ? GCol::gold.withAlpha (0.9f) : Colour (0xff2a3a50));
-            g.drawEllipse (cx - rr, cy - rr, 2 * rr, 2 * rr, d == 0 ? 1.4f : 1.0f);
-            g.setColour (d == 0 ? GCol::gold : GCol::dim);
-            g.drawText (String ((int) (T + d)), Rectangle<float> (cx + 3, cy - rr - 1, 34, 12), Justification::centredLeft);
+            const double t = jlimit (0.0, 1.0, (double) (rad (T + d) / R));
+            cg.addColour (jmax (0.0, t - 0.0005), bandColour (d - 1.0f));
+            cg.addColour (t, bandColour (d));
         }
-        for (int k = 0; k < 12; ++k) { const float a = (float) k * MathConstants<float>::twoPi / 12.0f; g.setColour (Colour (0xff1e2938)); g.drawLine (cx + r0 * std::sin (a), cy - r0 * std::cos (a), cx + R * std::sin (a), cy - R * std::cos (a), 1.0f); }
+        cg.addColour (1.0, bandColour (9.0f));
+        g.setGradientFill (cg); g.fillPath (area);
+        grid (Colour (0x8c05080c), 1.3f);   // tmave kruhy a luce cez plochu
+        { const float rr = rad (T); g.setColour (Colours::white.withAlpha (0.55f)); g.drawEllipse (cx - rr, cy - rr, 2 * rr, 2 * rr, 1.3f); }
         // rucicka
         const float aw = (float) w * step;
-        g.setColour (Colours::white.withAlpha (0.7f)); g.drawLine (cx + r0 * std::sin (aw), cy - r0 * std::cos (aw), cx + R * std::sin (aw), cy - R * std::cos (aw), 1.5f);
-        // vonkajsi prstenec = okamzita hlasitost (Momentary)
-        const float m = fx.momNow.load(), frac = jlimit (0.0f, 1.0f, (m - lo) / (hi - lo));
-        const int segs = 60;
-        for (int k = 0; k < segs; ++k)
+        g.setColour (Colours::white.withAlpha (0.85f)); g.drawLine (cx + r0 * std::sin (aw), cy - r0 * std::cos (aw), cx + R * std::sin (aw), cy - R * std::cos (aw), 1.5f);
+        // vonkajsi prstenec = okamzita hlasitost (Momentary): ciel hore, -36 dole, +18 vpravo (5 st. na LU)
+        const float m = fx.momNow.load();
+        auto ang = [&] (float d) { return degreesToRadians (d * 5.0f); };
+        for (int k = -36; k < 18; ++k)
         {
-            const float a = (float) k / (float) segs * MathConstants<float>::twoPi, ro = R + 12, ri = R + 5;
-            const bool on = (float) k / (float) segs < frac;
-            g.setColour (on ? levelColour (lo + (float) k / (float) segs * (hi - lo), T) : Colour (0xff222c3a));
-            const float a2 = a + MathConstants<float>::twoPi / (float) segs * 0.7f;
+            const float ro = R + 13, ri = R + 6, a = ang ((float) k) + 0.014f, a2 = ang ((float) k + 1.0f) - 0.014f;
+            g.setColour (T + (float) k < m ? bandColour ((float) k + 0.5f) : Colour (0xff3a414b));
             Path p; p.addPieSegment (cx - ro, cy - ro, 2 * ro, 2 * ro, a, a2, ri / ro); g.fillPath (p);
         }
-        g.setColour (Colour (0xff151c27)); g.fillEllipse (cx - r0 + 2, cy - r0 + 2, 2 * r0 - 4, 2 * r0 - 4);
-        g.setColour (GCol::text); g.setFont (FontOptions (15.0f, Font::bold));
+        for (int k = -36; k <= 18; k += 6)
+        {
+            const float a = ang ((float) k), lr = R + 27;
+            g.setColour (k == 0 ? GCol::gold : Colour (0xffdfe5ec)); g.setFont (FontOptions (k == 0 ? 12.0f : 11.0f));
+            g.drawText (String (roundToInt (T + (float) k)), Rectangle<float> (cx + lr * std::sin (a) - 18, cy - lr * std::cos (a) - 7, 36, 14), Justification::centred);
+        }
+        g.setColour (Colours::black); g.fillEllipse (cx - r0, cy - r0, 2 * r0, 2 * r0);
+        g.setColour (Colours::white); g.setFont (FontOptions (15.0f));
         const float st = fx.stNow.load();
         g.drawText (st > -90 ? String (st, 1) : String::fromUTF8 ("–"), Rectangle<float> (cx - r0, cy - 12, 2 * r0, 18), Justification::centred);
-        g.setFont (FontOptions (9.0f)); g.setColour (GCol::dim);
+        g.setFont (FontOptions (9.5f)); g.setColour (Colour (0xffb4bfcc));
         g.drawText ("LUFS S", Rectangle<float> (cx - r0, cy + 5, 2 * r0, 12), Justification::centred);
     }
     void paintNumbers (Graphics& g)
     {
         const float x = (float) radarSize() + 24, w = 230;
-        float y = 10;
+        float y = 14;
+        // kratke skratky, cely popis je pod "?" (Korgus Master) a v bublinke
         auto row = [&] (const String& name, const String& val, const String& unit, Colour c)
         {
-            g.setColour (GCol::dim); g.setFont (FontOptions (12.0f)); g.drawText (name, Rectangle<float> (x, y, w, 14), Justification::centredLeft);
-            g.setColour (c); g.setFont (FontOptions (26.0f, Font::bold)); g.drawText (val, Rectangle<float> (x, y + 14, w - 52, 30), Justification::centredRight);
-            g.setColour (GCol::dim); g.setFont (FontOptions (12.0f)); g.drawText (unit, Rectangle<float> (x + w - 48, y + 26, 48, 14), Justification::centredLeft);
-            y += 50;
+            g.setColour (Colour (0xffdfe5ec)); g.setFont (FontOptions (14.0f)); g.drawText (name, Rectangle<float> (x, y + 10, 80, 18), Justification::centredLeft);
+            g.setColour (c); g.setFont (FontOptions (26.0f)); g.drawText (val, Rectangle<float> (x + 70, y, w - 122, 34), Justification::centredRight);
+            g.setColour (Colour (0xffb4bfcc)); g.setFont (FontOptions (12.0f)); g.drawText (unit, Rectangle<float> (x + w - 48, y + 13, 48, 14), Justification::centredLeft);
+            y += 42;
         };
         auto f1 = [] (float v) { return v > -90 ? String (v, 1) : String::fromUTF8 ("–"); };
         const float T = fx.tgt();
-        row (sk ("Celková hlasitosť (Integrated)"), f1 (integ), "LUFS", integ > -90 ? levelColour (integ, T).brighter (0.3f) : GCol::text);
-        row (sk ("Najvyššia špička (True Peak)"), f1 (fx.tpMax.load()), "dBTP", fx.tpMax.load() > -1.0f ? Colour (0xffd07a62) : GCol::gold);
-        row (sk ("Najhlasnejšie miesto"), f1 (fx.momMax.load()), "LUFS", GCol::gold);
-        row (sk ("Rozsah hlasitosti (LRA)"), lra > 0 ? String (lra, 1) : String::fromUTF8 ("–"), "LU", GCol::gold);
-        row (sk ("Špička – hlasitosť (PLR)"), (integ > -90 && fx.tpMax.load() > -90) ? String (fx.tpMax.load() - integ, 1) : String::fromUTF8 ("–"), "dB", GCol::gold);
+        row ("INT", f1 (integ), "LUFS", integ > -90 ? levelColour (integ, T).brighter (0.3f) : GCol::text);
+        row ("TP", f1 (fx.tpMax.load()), "dBTP", fx.tpMax.load() > -1.0f ? Colour (0xffd07a62) : GCol::gold);
+        row ("M max", f1 (fx.momMax.load()), "LUFS", GCol::gold);
+        row ("LRA", lra > 0 ? String (lra, 1) : String::fromUTF8 ("–"), "LU", GCol::gold);
+        row ("PLR", (integ > -90 && fx.tpMax.load() > -90) ? String (fx.tpMax.load() - integ, 1) : String::fromUTF8 ("–"), "dB", GCol::gold);
         // korelacia
-        g.setColour (GCol::dim); g.setFont (FontOptions (12.0f)); g.drawText (sk ("Korelácia (fáza)"), Rectangle<float> (x, y, w, 14), Justification::centredLeft);
-        auto bar = Rectangle<float> (x, y + 18, w, 10);
+        y += 6;
+        g.setColour (Colour (0xffdfe5ec)); g.setFont (FontOptions (14.0f)); g.drawText (String::fromUTF8 (langText ("Fáza", "Phase")), Rectangle<float> (x, y, w, 16), Justification::centredLeft);
+        auto bar = Rectangle<float> (x, y + 20, w, 10);
         g.setColour (GCol::panel); g.fillRoundedRectangle (bar, 2.0f);
-        g.setColour (GCol::dim); g.drawVerticalLine ((int) bar.getCentreX(), bar.getY() - 2, bar.getBottom() + 2);
+        g.setColour (Colour (0xffb4bfcc)); g.drawVerticalLine ((int) bar.getCentreX(), bar.getY() - 2, bar.getBottom() + 2);
         const float c = jlimit (-1.0f, 1.0f, fx.corr.load()), cxp = bar.getCentreX() + c * bar.getWidth() * 0.5f;
         g.setColour (c < 0 ? Colour (0xffd07a62) : Colour (0xff6fa77c));
         g.fillRect (Rectangle<float>::leftTopRightBottom (jmin (cxp, bar.getCentreX()), bar.getY(), jmax (cxp, bar.getCentreX()), bar.getBottom()));
-        g.setColour (GCol::dim); g.setFont (FontOptions (10.0f));
+        g.setColour (Colour (0xffb4bfcc)); g.setFont (FontOptions (10.0f));
         g.drawText ("-1", bar.translated (0, 12).withHeight (12), Justification::centredLeft); g.drawText ("+1", bar.translated (0, 12).withHeight (12), Justification::centredRight);
+        y += 2;
         // cas merania
         const int secs = fx.nBlocks.load() / 10;
         g.setColour (GCol::text); g.setFont (FontOptions (13.0f));
@@ -3673,7 +3702,7 @@ private:
         const float x0 = (float) radarSize() + 270, top = 22, bot = 200;
         auto yOf = [&] (float db) { return jmap (jlimit (-60.0f, 0.0f, db), -60.0f, 0.0f, bot, top); };
         g.setFont (FontOptions (10.0f));
-        for (float d : { 0.0f, -6.0f, -12.0f, -18.0f, -24.0f, -36.0f, -48.0f, -60.0f }) { g.setColour (GCol::dim); g.drawText (String ((int) d), Rectangle<float> (x0, yOf (d) - 6, 26, 12), Justification::centredRight); }
+        for (float d : { 0.0f, -6.0f, -12.0f, -18.0f, -24.0f, -36.0f, -48.0f, -60.0f }) { g.setColour (Colour (0xffb4bfcc)); g.drawText (String ((int) d), Rectangle<float> (x0, yOf (d) - 6, 26, 12), Justification::centredRight); }
         const float l = fx.pkL.load(), r = fx.pkR.load();
         holdL = jmax (l, holdL - 0.25f); holdR = jmax (r, holdR - 0.25f);
         int i = 0;
@@ -3690,7 +3719,7 @@ private:
             g.setColour (GCol::text); g.drawText (i == 0 ? "L" : "R", Rectangle<float> (bx, 6, 22, 12), Justification::centred);
             ++i;
         }
-        g.setColour (GCol::dim); g.drawText ("dBFS", Rectangle<float> (x0 + 26, bot + 2, 60, 12), Justification::centred);
+        g.setColour (Colour (0xffb4bfcc)); g.drawText ("dBFS", Rectangle<float> (x0 + 26, bot + 2, 60, 12), Justification::centred);
     }
     void paintScope (Graphics& g)
     {
@@ -3710,7 +3739,7 @@ private:
             const float sc = R * jmin (1.0f, std::sqrt (m)) / m;   // odmocnina: aj tiche casti su vidiet
             g.fillRect (cx + px * sc, by - py * sc, 1.5f, 1.5f);
         }
-        g.setColour (GCol::dim); g.setFont (FontOptions (11.0f));
+        g.setColour (Colour (0xffb4bfcc)); g.setFont (FontOptions (11.0f));
         g.drawText ("Mid / Side", Rectangle<float> (x0, top + 2, w, 12), Justification::centred);
         g.drawText (sk ("Ľavý"), Rectangle<float> (x0 + 4, by - 14, 50, 12), Justification::centredLeft);
         g.drawText (sk ("Pravý"), Rectangle<float> (x0 + w - 54, by - 14, 50, 12), Justification::centredRight);
@@ -3752,6 +3781,58 @@ private:
 };
 std::unique_ptr<Component> MeterFx::makeDisplay() { return std::make_unique<MeterDisplay> (*this); }
 
+// tlacidlo stylu: neutralne, zvoleny ma tenky okraj vo farbe stylu
+struct StyleBtn final : public Component
+{
+    String text; Colour col; bool on = false;
+    std::function<void()> onClick;
+    void paint (Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (isMouseOver() ? Colour (0xff283240) : mvcol::tile); g.fillRoundedRectangle (r, 3.0f);
+        g.setColour (on ? col : Colour (0xff34404f)); g.drawRoundedRectangle (r, 3.0f, on ? 1.5f : 1.0f);
+        g.setColour (Colours::white); g.setFont (FontOptions (13.0f));
+        g.drawFittedText (text, getLocalBounds().reduced (4, 0), Justification::centred, 1, 0.8f);
+    }
+    void mouseDown (const MouseEvent&) override { if (onClick) onClick(); }
+    void mouseEnter (const MouseEvent&) override { repaint(); }
+    void mouseExit (const MouseEvent&) override { repaint(); }
+};
+
+// vysvetlivky Korgus Master (pod "?")
+struct MasterHelp final : public Component
+{
+    std::function<void()> onClose;
+    void paint (Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (Colour (0xf2161c24)); g.fillRoundedRectangle (r, 3.0f);
+        g.setColour (Colour (0xff34404f)); g.drawRoundedRectangle (r, 3.0f, 1.0f);
+        const bool en = appLang() == 1;
+        const char* lines[] = {
+            en ? "Style: the buttons at the top. The Assistant listens to the song and picks the style and knobs itself."
+               : "Štýl: tlačidlá navrchu. Asistent vypočuje pieseň a sám nastaví štýl a gombíky.",
+            en ? "Compare: the original sound without the master (only while playing, the export always has the master)."
+               : "Porovnať: pôvodný zvuk bez mastra (len pri prehrávaní, export je vždy s mastrom).",
+            en ? "Radar: the short-term loudness of the last 2 minutes, the hand shows now. The white ring is the target."
+               : "Radar: krátkodobá hlasitosť za posledné 2 minúty, ručička ukazuje teraz. Biely kruh je cieľ.",
+            en ? "Colours against the target: blue far below, teal, green, light green near it, yellow above, orange peaks."
+               : "Farby voči cieľu: modrá hlboko pod, tyrkysová, zelená, svetlozelená pri cieli, žltá nad cieľom, oranžová špičky.",
+            en ? "Outer ring: the momentary loudness, the target at the top (−36 below, +18 on the right)."
+               : "Vonkajší prstenec: okamžitá hlasitosť, cieľ hore (−36 dole, +18 vpravo).",
+            en ? "INT = integrated loudness (from the last reset), TP = highest true peak, M max = loudest moment."
+               : "INT = celková hlasitosť (od vynulovania), TP = najvyššia špička (True Peak), M max = najhlasnejšie miesto.",
+            en ? "LRA = loudness range, PLR = peak minus loudness, Phase = L/R correlation (below 0 = phase problem)."
+               : "LRA = rozsah hlasitosti, PLR = špička mínus hlasitosť, Fáza = korelácia L/R (pod 0 = problém s fázou).",
+            en ? "A double click on the meters resets them." : "Dvojklik na merače ich vynuluje.",
+            en ? "Knobs: drag up / down, double click = default." : "Gombíky: ťahaj hore / dole, dvojklik = predvolené." };
+        g.setColour (Colours::white); g.setFont (FontOptions (13.0f));
+        auto t = getLocalBounds().reduced (14, 10);
+        for (auto* l : lines) g.drawFittedText (String::fromUTF8 (l), t.removeFromTop (22), Justification::centredLeft, 1, 0.85f);
+    }
+    void mouseDown (const MouseEvent&) override { if (onClose) onClose(); }
+};
+
 class MasterDisplay final : public Component, private Timer
 {
 public:
@@ -3772,7 +3853,9 @@ private:
     void asstFinish();
     static String num (float v, int dec) { return v <= -99.0f ? String::fromUTF8 ("\xe2\x80\x93") : String (v, dec); }
     MasterFx& fx;
-    FlatBtn btn;
+    FlatBtn btn, helpBtn;
+    OwnedArray<StyleBtn> styleBtn;
+    MasterHelp helpView;
     korgus::KorgusMaster::Meters m;
     String tTitle[4], tBands, tTarget, tReset;
 };
@@ -3802,8 +3885,9 @@ public:
     std::unique_ptr<Component> makeDisplay() override { return std::make_unique<MasterDisplay> (*this); }
     int displayHeight() const override { return kTopH + 8 + 392; }
     int displayWidth() const override { return 860; }
-    static constexpr int kTopH = 150;   // horna cast: mastering, pod nou merac
+    static constexpr int kTopH = 184;   // horna cast: styly, mastering, pod nou merac
     bool showHeader() const override { return false; }   // ma vlastne porovnanie
+    bool calmKnobs() const override { return true; }
 
     void newSong() override { learnReq = true; meter.resetReq = true; }
     bool wantsPrepass() const override { return true; }
@@ -3874,12 +3958,37 @@ MasterDisplay::MasterDisplay (MasterFx& f) : fx (f)
     addAndMakeVisible (refPick); addAndMakeVisible (refAB);
     meterView = std::make_unique<MeterDisplay> (fx.meter, true);
     addAndMakeVisible (*meterView);
+    static const uint32 stCol[] = { 0xff4da3ff, 0xffff5fa2, 0xffff7a2f, 0xffa66bff, 0xff3fcf8e, 0xffffc94d };
+    const bool en = appLang() == 1;
+    for (int i = 0; i < korgus::KorgusMaster::kNumStyles; ++i)
+    {
+        auto* b = styleBtn.add (new StyleBtn());
+        b->text = String::fromUTF8 (en ? korgus::KorgusMaster::styleNameEn (i) : korgus::KorgusMaster::styleNameSk (i));
+        b->col = Colour (stCol[i % 6]);
+        b->onClick = [this, i] { fx.style->beginChangeGesture(); fx.style->setFromUi ((float) i); fx.style->endChangeGesture(); };
+        addAndMakeVisible (b);
+    }
+    helpBtn.text = "?";
+    helpBtn.onClick = [this] { helpView.setVisible (! helpView.isVisible()); helpBtn.on = helpView.isVisible(); helpBtn.repaint(); };
+    addAndMakeVisible (helpBtn);
+    helpView.onClose = [this] { helpView.setVisible (false); helpBtn.on = false; helpBtn.repaint(); };
+    addChildComponent (helpView);
     startTimerHz (30);
 }
 
 void MasterDisplay::resized()
 {
     btn.setBounds (getWidth() - 146, 8, 108, 26); asst.setBounds (getWidth() - 146, 38, 108, 24);
+    helpBtn.setBounds (getWidth() - 32, 8, 24, 24);
+    {
+        const int n = styleBtn.size(), x0 = 8, wAll = getWidth() - 16 - 154, gap = 6;
+        for (int i = 0; i < n; ++i)
+        {
+            const int xa = x0 + (wAll + gap) * i / n, xb = x0 + (wAll + gap) * (i + 1) / n - gap;
+            styleBtn[i]->setBounds (xa, 8, xb - xa, 26);
+        }
+    }
+    helpView.setBounds (getLocalBounds().withTrimmedTop (MasterFx::kTopH + 8).reduced (40, 0).withHeight (240).translated (0, 16));
     refPick.setBounds (getWidth() - 146, 66, 72, 22); refAB.setBounds (getWidth() - 70, 66, 32, 22);
     if (meterView != nullptr) meterView->setBounds (0, MasterFx::kTopH + 8, getWidth(), getHeight() - MasterFx::kTopH - 8);
 }
@@ -3949,6 +4058,8 @@ void MasterDisplay::timerCallback()
     if (listening) asstStep();
     if (refAB.on != BuiltinFx::refOn.load()) { refAB.on = BuiltinFx::refOn.load(); refAB.repaint(); }
     btn.on = fx.cmp->get() > 0.5f;
+    const int stNow = roundToInt (fx.style->get());
+    for (int i = 0; i < styleBtn.size(); ++i) if (styleBtn[i]->on != (i == stNow)) { styleBtn[i]->on = i == stNow; styleBtn[i]->repaint(); }
     asst.repaint();
     btn.repaint();
     repaint();
@@ -3962,7 +4073,7 @@ void MasterDisplay::paint (Graphics& g)
     g.setColour (mvcol::panel);
     g.fillRoundedRectangle (r, 3.0f);
 
-    auto row = r.reduced (8, 8).withHeight (52);
+    auto row = r.reduced (8, 8).withTrimmedTop (34).withHeight (52);
     row.removeFromRight (154);
     const float tw = row.getWidth() / 4.0f;
     const bool onTarget = m.outIntegrated > -99.0f && std::abs (m.outIntegrated - m.targetLufs) <= 1.0f;
@@ -3985,7 +4096,7 @@ void MasterDisplay::paint (Graphics& g)
 
     // redukcia v 4 pasmach
     static const char* const bandName[4] = { "< 120 Hz", "120 - 800 Hz", "0.8 - 5 kHz", "> 5 kHz" };
-    auto bands = r.reduced (8, 0).withTrimmedTop (68);
+    auto bands = r.reduced (8, 0).withTrimmedTop (102);
     g.setColour (mvcol::dim);
     g.setFont (FontOptions (11.0f));
     g.drawFittedText (tBands, bands.removeFromTop (16).toNearestInt(), Justification::centredLeft, 1);
@@ -4002,7 +4113,7 @@ void MasterDisplay::paint (Graphics& g)
         g.drawFittedText (String (bandName[i]) + "  " + String (m.bandGrDb[i], 1), c.translated (0, 10).withHeight (14).toNearestInt(), Justification::centredLeft, 1);
     }
     // cielova hlasitost a napoveda k meracom
-    auto right = r.reduced (8, 0).withTrimmedTop (92).removeFromRight (146).toNearestInt();
+    auto right = r.reduced (8, 0).withTrimmedTop (126).removeFromRight (146).toNearestInt();
     g.setColour (mvcol::text);
     g.drawFittedText (tTarget + String (m.targetLufs, 1) + " LUFS", right.removeFromTop (16), Justification::centredRight, 1);
     g.setColour (mvcol::dim);
@@ -4026,7 +4137,6 @@ void MasterDisplay::paint (Graphics& g)
             g.drawFittedText (result, st.toNearestInt().reduced (8, 0), Justification::centred, 1);
         }
     }
-    else g.drawFittedText (tReset, right.withTrimmedTop (4).removeFromTop (28), Justification::topRight, 2);
 }
 
 //==============================================================================
