@@ -26,10 +26,10 @@ jobs:
         run: |
           set -e
           mkdir -p ext
-          if curl -fsSL -o ext/asiosdk.zip "https://www.steinberg.net/asiosdk"; then
+          # stare SDK (long); nove zo steinberg.net (ASIOInt32) JUCE 8.0.9 nepreklada
+          if ! git clone --depth 1 https://github.com/jcelerier/asio-2 ext/asio-2; then
+            curl -fsSL -o ext/asiosdk.zip "https://www.steinberg.net/asiosdk"
             (cd ext && unzip -q asiosdk.zip)
-          else
-            git clone --depth 1 https://github.com/jcelerier/asio-2 ext/asio-2
           fi
           HDR=$(find ext -name iasiodrv.h | head -1)
           test -n "$HDR"
