@@ -1,6 +1,7 @@
 #include "GatePatterns.h"
 #include "../Nova/Source/SuperVerb.h"
 #include "KorgusMaster.h"
+#include "StyleCharacter.h"
 #include "KorgusVocoder.h"
 #include <array>
 #include "BuiltinFx.h"
@@ -3847,7 +3848,7 @@ private:
     FlatBtn refPick, refAB;
     FlatBtn asst; bool listening = false; int heard = 0; double acc[31] {}; double crestSum = 0; int crestN = 0; String result;
     Spectrum inSpec;
-    std::unique_ptr<Component> meterView;
+    std::unique_ptr<Component> meterView, toneView;
     void asstToggle();
     void asstStep();
     void asstFinish();
@@ -3877,13 +3878,15 @@ public:
         bright = add ("bright",   kn (M::Bright),  -100, 100, 0, "%", 1.0f, 0);
         bass   = add ("bass",     kn (M::Bass),    -100, 100, 0, "%", 1.0f, 0);
         width  = add ("width",    kn (M::Width),      0, 150, 100, "%", 1.0f, 0);
+        strength = add ("strength", en ? "Character" : "Charakter", 0, 100, 100, "%", 1.0f, 0);   // farba stylu pred mastrom (StyleCharacter)
         style->inEditor = false;   // styl vybera asistent (tlacidlo v okne)
         cmp = add ("compare", "Porovnať", 0, 1, 0, "", 1.0f, 0);   // A/B, neuklada sa
         cmp->toggle = true; cmp->transient = true; cmp->inEditor = false;
     }
 
     std::unique_ptr<Component> makeDisplay() override { return std::make_unique<MasterDisplay> (*this); }
-    int displayHeight() const override { return kTopH + 8 + 392; }
+    int displayHeight() const override { return kTopH + 8 + 392 + kToneH; }
+    static constexpr int kToneH = 196;   // graf EQ stylu so spektrom a tabulka kompresie pod meracom
     int displayWidth() const override { return 860; }
     static constexpr int kTopH = 184;   // horna cast: styly, mastering, pod nou merac
     bool showHeader() const override { return false; }   // ma vlastne porovnanie
@@ -3895,15 +3898,17 @@ public:
     {
         // volane z exportneho vlakna, ked audio vlakno tento efekt nespracuva
         exporting = ph != 0;
-        if (ph == 1) { mm.setLearningFrozen (false); mm.resetLearning(); mm.reset(); }
-        else if (ph == 2) { mm.reset(); mm.setLearningFrozen (true); }
+        if (ph == 1) { mm.setLearningFrozen (false); mm.resetLearning(); mm.reset(); sc.reset(); }
+        else if (ph == 2) { mm.reset(); sc.reset(); mm.setLearningFrozen (true); }
         else mm.setLearningFrozen (false);
     }
     void reset() override { resetReq = true; }
 
     korgus::KorgusMaster mm;
     MeterFx meter;   // zluceny Korgus Meter (meria vystup mastra)
-    FxParam *style, *loud, *punch, *bright, *bass, *width, *cmp;
+    korgus::StyleCharacter sc;   // charakter stylu (EQ farba, de-esser, harmonicke basov, saturacia, sirka) pred mastrom
+    FxParam *style, *loud, *punch, *bright, *bass, *width, *strength, *cmp;
+    ScopeFifo outScope;   // vystup mastra (spektrum v okne)
     void getStateInformation (MemoryBlock& mb) override
     {
         FxBase::getStateInformation (mb);
@@ -3915,28 +3920,219 @@ public:
         if (auto x = getXmlFromBinary (data, size)) if (x->hasAttribute ("mtarget")) meter.target->setValueNotifyingHost (meter.target->range.convertTo0to1 ((float) x->getDoubleAttribute ("mtarget")));
     }
     std::atomic<bool> learnReq { false }, resetReq { false }, exporting { false };
+    std::vector<float> monoR;
     ScopeFifo inScope;   // vstup pred masteringom (pre asistenta)
 
 private:
     void prepare() override
     {
         mm.prepare (rate, (int) spec.maximumBlockSize, 2);
-        setLatencySamples (mm.getLatencySamples());
+        sc.prepare (rate);
+        monoR.assign ((size_t) jmax (1, (int) spec.maximumBlockSize), 0.0f);
+        setLatencySamples (mm.getLatencySamples() + sc.getLatencySamples());
         meter.setPlayConfigDetails (2, 2, rate, (int) spec.maximumBlockSize); meter.prepareToPlay (rate, (int) spec.maximumBlockSize);
     }
 
     void process (AudioBuffer<float>& b) override
     {
         if (learnReq.exchange (false)) mm.resetLearning();
-        if (resetReq.exchange (false)) mm.reset();
-        mm.setParams (roundToInt (style->get()), (loud->get() + 18.0f) * 0.1f, punch->get() * 0.01f,
+        if (resetReq.exchange (false)) { mm.reset(); sc.reset(); }
+        const int st = roundToInt (style->get());
+        const float chr = jlimit (0.0f, 1.0f, strength->get() * 0.01f);
+        sc.setStyle (st, chr);
+        mm.setParams (chr <= 0.0f ? 0 : st, (loud->get() + 18.0f) * 0.1f, punch->get() * 0.01f,
                       (bright->get() + 100.0f) * 0.005f, (bass->get() + 100.0f) * 0.005f, width->get() / 150.0f);
-        mm.setBypass (cmp->get() > 0.5f && ! exporting.load(), true);
+        const bool byp = cmp->get() > 0.5f && ! exporting.load();
+        mm.setBypass (byp, true); sc.setBypass (byp);
         inScope.push (b.getReadPointer (0), b.getNumChannels() > 1 ? b.getReadPointer (1) : nullptr, b.getNumSamples());
+        if (b.getNumChannels() > 1) sc.process (b.getWritePointer (0), b.getWritePointer (1), b.getNumSamples());
+        else if ((int) monoR.size() >= b.getNumSamples())
+        {   // mono: pravy kanal ako kopia
+            std::copy (b.getReadPointer (0), b.getReadPointer (0) + b.getNumSamples(), monoR.begin());
+            sc.process (b.getWritePointer (0), monoR.data(), b.getNumSamples());
+        }
         mm.process (b.getWritePointer (0), b.getNumChannels() > 1 ? b.getWritePointer (1) : nullptr, b.getNumSamples());
+        outScope.push (b.getReadPointer (0), b.getNumChannels() > 1 ? b.getReadPointer (1) : nullptr, b.getNumSamples());
         meter.extTarget = loud->get();
         if (! exporting.load()) { MidiBuffer none; meter.processBlock (b, none); }
     }
+};
+
+
+// ---- graf EQ stylu so spektrom vystupu a tabulka kompresie pasiem (pod meracom mastra) ----
+// vypocet ako KorgusMaster (pullParams, shelf / peak) + charakter stylu (StyleCharacter)
+struct MasterTone final : public Component, private Timer
+{
+    struct Band { float thr, ratio, att, rel, mk; };
+    struct Tone { float eq[96]; float hz[96]; Band b[4]; float clip, limRel, widthPct; };
+
+    explicit MasterTone (MasterFx& f) : fx (f) { ++fx.outScope.users; startTimerHz (12); }
+    ~MasterTone() override { stopTimer(); --fx.outScope.users; }
+
+    static void biq (double* c, double b0, double b1, double b2, double a0, double a1, double a2) { c[0] = b0 / a0; c[1] = b1 / a0; c[2] = b2 / a0; c[3] = a1 / a0; c[4] = a2 / a0; }
+    static void peak (double* c, double sr, double hz, double q, double db)
+    {
+        const double a = std::pow (10.0, db / 40.0), w = MathConstants<double>::twoPi * jmin (hz, 0.45 * sr) / sr, cs = std::cos (w), al = std::sin (w) / (2.0 * q);
+        biq (c, 1 + al * a, -2 * cs, 1 - al * a, 1 + al / a, -2 * cs, 1 - al / a);
+    }
+    static void shelf (double* c, double sr, double hz, double q, double db, bool high, double extraDb)
+    {
+        const double a = std::pow (10.0, db / 40.0), w = MathConstants<double>::twoPi * jmin (hz, 0.45 * sr) / sr, cs = std::cos (w), al = std::sin (w) / (2.0 * q);
+        const double sq = 2.0 * std::sqrt (a) * al, g = std::exp (0.11512925464970229 * extraDb);
+        if (high) biq (c, g * a * ((a + 1) + (a - 1) * cs + sq), g * -2 * a * ((a - 1) + (a + 1) * cs), g * a * ((a + 1) + (a - 1) * cs - sq), (a + 1) - (a - 1) * cs + sq, 2 * ((a - 1) - (a + 1) * cs), (a + 1) - (a - 1) * cs - sq);
+        else      biq (c, g * a * ((a + 1) - (a - 1) * cs + sq), g * 2 * a * ((a - 1) - (a + 1) * cs), g * a * ((a + 1) - (a - 1) * cs - sq), (a + 1) + (a - 1) * cs + sq, -2 * ((a - 1) + (a + 1) * cs), (a + 1) + (a - 1) * cs - sq);
+    }
+    static double gainDb (const double* c, double hz, double sr)
+    {
+        const double w = MathConstants<double>::twoPi * hz / sr, c1 = std::cos (w), s1 = std::sin (w), c2 = std::cos (2 * w), s2 = std::sin (2 * w);
+        const double nr = c[0] + c[1] * c1 + c[2] * c2, ni = -(c[1] * s1 + c[2] * s2), dr = 1 + c[3] * c1 + c[4] * c2, di = -(c[3] * s1 + c[4] * s2);
+        return 10.0 * std::log10 ((nr * nr + ni * ni) / jmax (1.0e-30, dr * dr + di * di));
+    }
+    static Tone toneOf (int style, float punch01, float bright01, float bass01, float widthPctKnob, float strength01)
+    {
+        const auto& s = korgus::KorgusMaster::styleDef (style);
+        Tone t {};
+        const double d = 2.0 * punch01, dm = jmin (d, 1.0), dx = jmax (d - 1.0, 0.0);
+        for (int b = 0; b < 4; ++b)
+            t.b[b] = { (float) (s.thr[b] + (1.0 - d) * 3.0), (float) (1.0 + (s.ratio[b] - 1.0) * dm * (1.0 + 0.6 * dx)), s.attMs[b], s.relMs[b], (float) (s.mk[b] * dm) };
+        const double br = (bright01 - 0.5) * 2.0, bs = (bass01 - 0.5) * 2.0, sr = 48000.0;
+        const double f[5] = { s.lowShelf + 5.0 * bs, s.mud, s.pres + 0.8 * br, s.air + 3.0 * br, s.tilt + 2.0 * br };
+        double c[5][5];
+        shelf (c[0], sr, 100.0, 0.7071, f[0], false, 0.0); peak (c[1], sr, 300.0, 0.9, f[1]); peak (c[2], sr, 3000.0, 0.8, f[2]);
+        shelf (c[3], sr, 10000.0, 0.6, f[3], true, 0.0); shelf (c[4], sr, 1000.0, 0.5, f[4], true, -0.5 * f[4]);
+        for (int i = 0; i < 96; ++i)
+        {
+            const double hz = 20.0 * std::pow (1000.0, i / 95.0);
+            double db = korgus::StyleCharacter::responseDb (style, strength01, hz, sr);
+            for (auto& k : c) db += gainDb (k, hz, sr);
+            t.hz[i] = (float) hz; t.eq[i] = (float) db;
+        }
+        t.clip = s.clipHead; t.limRel = s.limRelMs;
+        t.widthPct = widthPctKnob * korgus::StyleCharacter::widthOf (style, strength01);
+        return t;
+    }
+
+    void timerCallback() override
+    {
+        if (! isShowing()) return;
+        spec.update (fx.outScope, 0.8f);
+        const double sr = fx.sampleRate();
+        for (int k = 0; k < 31; ++k)
+        {   // tretiny oktavy: vykon binov v pasme
+            const double fc = 1000.0 * std::pow (2.0, (k - 17) / 3.0), lo = fc / std::pow (2.0, 1.0 / 6.0), hi = fc * std::pow (2.0, 1.0 / 6.0);
+            const int i0 = jmax (1, (int) (lo / sr * Spectrum::size)), i1 = jmin (Spectrum::size / 2 - 1, jmax (i0, (int) (hi / sr * Spectrum::size)));
+            double p = 0; for (int i = i0; i <= i1; ++i) p += std::pow (10.0, spec.db[(size_t) i] / 10.0);
+            band[k] = (float) (10.0 * std::log10 (jmax (1.0e-12, p)));
+        }
+        repaint();
+    }
+
+    void paint (Graphics& g) override
+    {
+        const int st = roundToInt (fx.style->get());
+        const float chr = jlimit (0.0f, 1.0f, fx.strength->get() * 0.01f);
+        const Tone t = toneOf (st, fx.punch->get() * 0.01f, (fx.bright->get() + 100.0f) * 0.005f, (fx.bass->get() + 100.0f) * 0.005f, fx.width->get(), chr);
+        const Tone base = toneOf (0, 0.5f, 0.5f, 0.5f, 100.0f, 1.0f);
+        const bool en = appLang() == 1;
+        g.fillAll (Colour (0xff141a22));
+        auto area = getLocalBounds().reduced (8, 6);
+        const int tableW = jmin (500, area.getWidth() / 2);
+        auto right = area.removeFromRight (tableW); area.removeFromRight (16);
+        // ---- graf EQ a spektrum ----
+        g.setColour (Colour (0xffdfe5ec)); g.setFont (FontOptions (14.0f));
+        g.drawText (en ? "The style's EQ and the output's spectrum" : sk ("EQ štýlu a spektrum výstupu"), area.removeFromTop (22), Justification::centredLeft);
+        auto gr = area.toFloat().withTrimmedBottom (16);
+        const float W = gr.getWidth(), H = gr.getHeight();
+        auto X = [&] (float hz) { return gr.getX() + std::log10 (hz / 20.0f) / 3.0f * W; };
+        auto Y = [&] (float db) { return gr.getCentreY() - db / 8.0f * (H * 0.5f - 8.0f); };
+        g.setColour (Colour (0xff10161e)); g.fillRect (gr);
+        {   // spektrum vystupu: -72 .. -12 dBFS na celu vysku
+            Path sp; sp.startNewSubPath (gr.getX(), gr.getBottom());
+            bool any = false;
+            for (int k = 0; k < 31; ++k)
+            {
+                const float hz = 1000.0f * std::pow (2.0f, (k - 17) / 3.0f);
+                if (hz < 20.0f) continue;
+                const float v = jlimit (-72.0f, -12.0f, band[k]);
+                const float y = gr.getBottom() - (v + 72.0f) / 60.0f * H;
+                if (! any) { sp.lineTo (gr.getX(), y); any = true; }
+                sp.lineTo (X (hz), y);
+            }
+            sp.lineTo (gr.getRight(), gr.getBottom()); sp.closeSubPath();
+            g.setColour (Colour (0x454da3ff)); g.fillPath (sp.createPathWithRoundedCorners (6.0f));
+        }
+        g.setFont (FontOptions (10.0f));
+        for (float hz : { 100.0f, 1000.0f, 10000.0f })
+        {
+            g.setColour (Colour (0xff2a3a4e)); g.drawVerticalLine ((int) X (hz), gr.getY(), gr.getBottom());
+            g.setColour (Colour (0xff6f7884)); g.drawText (hz >= 1000 ? String ((int) (hz / 1000)) + "k" : String ((int) hz), Rectangle<float> (X (hz) + 3, gr.getBottom() + 2, 40, 12), Justification::centredLeft);
+        }
+        for (int db : { -6, -3, 0, 3, 6 })
+        {
+            g.setColour (db == 0 ? Colour (0xff4a6280) : Colour (0xff22324a)); g.drawHorizontalLine ((int) Y ((float) db), gr.getX(), gr.getRight());
+            if (db != 0) { g.setColour (Colour (0xff6f7884)); g.drawText ((db > 0 ? "+" : "") + String (db), Rectangle<float> (gr.getX() + 3, Y ((float) db) - 13, 30, 12), Justification::centredLeft); }
+        }
+        auto curve = [&] (const Tone& tt) { Path p; for (int i = 0; i < 96; ++i) { const float x = X (tt.hz[i]), y = jlimit (gr.getY(), gr.getBottom(), Y (tt.eq[i])); if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y); } return p; };
+        if (st != 0 || chr < 1.0f)
+        {
+            Path dashed; const float dl[] = { 4.0f, 3.0f };
+            PathStrokeType (1.2f).createDashedStroke (dashed, curve (base), dl, 2);
+            g.setColour (Colour (0xff8a9bb3)); g.fillPath (dashed);
+        }
+        g.setColour (Colours::white); g.strokePath (curve (t), PathStrokeType (2.4f, PathStrokeType::curved, PathStrokeType::rounded));
+        // ---- tabulka kompresie ----
+        g.setColour (Colour (0xffdfe5ec)); g.setFont (FontOptions (14.0f));
+        g.drawText (en ? "Band compression" : sk ("Kompresia pásiem"), right.removeFromTop (22), Justification::centredLeft);
+        const char* bandName[] = { "< 120 Hz", "120 - 800 Hz", "0.8 - 5 kHz", "> 5 kHz" };
+        const float cw[] = { 0.28f, 0.14f, 0.13f, 0.13f, 0.17f, 0.15f };
+        const String head[] = { "", en ? "Thresh." : sk ("Prah"), en ? "Ratio" : sk ("Pomer"), en ? "Attack" : sk ("Nábeh"), en ? "Release" : sk ("Doznenie"), en ? "Gain" : sk ("Zisk") };
+        auto cells = [&] (Rectangle<int> r, std::function<void (int, Rectangle<float>)> fn)
+        {
+            float x = (float) r.getX();
+            for (int c = 0; c < 6; ++c) { const float w = cw[c] * (float) r.getWidth(); fn (c, Rectangle<float> (x, (float) r.getY(), w, (float) r.getHeight()).reduced (4, 0)); x += w; }
+        };
+        g.setFont (FontOptions (12.5f)); g.setColour (Colour (0xff8a96a6));
+        cells (right.removeFromTop (20), [&] (int c, Rectangle<float> r) { g.drawText (head[c], r, c == 0 ? Justification::centredLeft : Justification::centredRight); });
+        auto sgn = [] (float v) { return (v > 0 ? "+" : "") + String (v, 1); };
+        const Colour txt (0xffdfe5ec), diff (GCol::gold);
+        g.setFont (FontOptions (13.5f));
+        for (int b = 0; b < 4; ++b)
+        {
+            auto row = right.removeFromTop (28);
+            g.setColour (Colour (0xff222c39)); g.drawHorizontalLine (row.getY(), (float) row.getX(), (float) row.getRight());
+            const Band& v = t.b[b]; const Band& o = base.b[b];
+            cells (row, [&] (int c, Rectangle<float> r)
+            {
+                String s2; bool d2 = false;
+                switch (c)
+                {
+                    case 0: s2 = bandName[b]; break;
+                    case 1: s2 = sgn (v.thr) + " dB"; d2 = std::abs (v.thr - o.thr) > 0.05f; break;
+                    case 2: s2 = String (v.ratio, 1) + ":1"; d2 = std::abs (v.ratio - o.ratio) > 0.05f; break;
+                    case 3: s2 = String (roundToInt (v.att)) + " ms"; d2 = std::abs (v.att - o.att) > 0.5f; break;
+                    case 4: s2 = String (roundToInt (v.rel)) + " ms"; d2 = std::abs (v.rel - o.rel) > 0.5f; break;
+                    default: s2 = String (v.mk, 1) + " dB"; d2 = std::abs (v.mk - o.mk) > 0.05f; break;
+                }
+                g.setColour (c == 0 ? Colour (0xffb4bfcc) : (d2 ? diff : txt));
+                g.drawText (s2, r, c == 0 ? Justification::centredLeft : Justification::centredRight);
+            });
+        }
+        right.removeFromTop (8);
+        g.setFont (FontOptions (13.0f));
+        auto foot = right.removeFromTop (20);
+        auto item = [&] (const String& s2, bool d2, float frac)
+        {
+            auto r = foot.removeFromLeft ((int) (frac * (float) tableW));
+            g.setColour (d2 ? diff : txt); g.drawText (s2, r, Justification::centredLeft);
+        };
+        item ((en ? "Limiter release " : sk ("Limiter doznenie ")) + String (roundToInt (t.limRel)) + " ms", std::abs (t.limRel - base.limRel) > 0.5f, 0.36f);
+        item ("Clipper " + String (t.clip, 1) + " dB", std::abs (t.clip - base.clip) > 0.05f, 0.28f);
+        item ((en ? "Width above 160 Hz " : sk ("Šírka nad 160 Hz ")) + String (roundToInt (t.widthPct)) + " %", std::abs (t.widthPct - base.widthPct) > 0.5f, 0.36f);
+    }
+
+    MasterFx& fx;
+    Spectrum spec;
+    float band[31] {};
 };
 
 MasterDisplay::MasterDisplay (MasterFx& f) : fx (f)
@@ -3958,6 +4154,8 @@ MasterDisplay::MasterDisplay (MasterFx& f) : fx (f)
     addAndMakeVisible (refPick); addAndMakeVisible (refAB);
     meterView = std::make_unique<MeterDisplay> (fx.meter, true);
     addAndMakeVisible (*meterView);
+    toneView = std::make_unique<MasterTone> (fx);
+    addAndMakeVisible (*toneView);
     static const uint32 stCol[] = { 0xff4da3ff, 0xffff5fa2, 0xffff7a2f, 0xffa66bff, 0xff3fcf8e, 0xffffc94d };
     const bool en = appLang() == 1;
     for (int i = 0; i < korgus::KorgusMaster::kNumStyles; ++i)
@@ -3990,7 +4188,8 @@ void MasterDisplay::resized()
     }
     helpView.setBounds (getLocalBounds().withTrimmedTop (MasterFx::kTopH + 8).reduced (40, 0).withHeight (240).translated (0, 16));
     refPick.setBounds (getWidth() - 146, 66, 72, 22); refAB.setBounds (getWidth() - 70, 66, 32, 22);
-    if (meterView != nullptr) meterView->setBounds (0, MasterFx::kTopH + 8, getWidth(), getHeight() - MasterFx::kTopH - 8);
+    if (meterView != nullptr) meterView->setBounds (0, MasterFx::kTopH + 8, getWidth(), getHeight() - MasterFx::kTopH - 8 - MasterFx::kToneH);
+    if (toneView != nullptr) toneView->setBounds (0, getHeight() - MasterFx::kToneH, getWidth(), MasterFx::kToneH);
 }
 
 MasterDisplay::~MasterDisplay() { stopTimer(); if (listening) --fx.inScope.users; }

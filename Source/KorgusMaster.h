@@ -439,6 +439,7 @@ private:
     static constexpr int kNumEq = 5;                // low shelf, mud, presence, air, tilt
     static constexpr int kHistBins = 800;           // -70 .. +10 LUFS in 0.1 LU steps
 
+public:   // styly cita aj okno mastra (graf EQ, tabulka kompresie)
     struct StyleDef
     {
         float thr[kBands];     // threshold, dB relative to the long-term band level (at punch = 0.5)
@@ -480,6 +481,7 @@ private:
         };
         return s[std::min (std::max (i, 0), kNumStyles)];
     }
+private:
 
     // smoothed internal parameters
     enum P { pThr = 0, pRatio = pThr + kBands, pMk = pRatio + kBands,
