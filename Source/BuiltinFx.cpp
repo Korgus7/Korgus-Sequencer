@@ -3666,13 +3666,15 @@ private:
     {
         const float x = (float) radarSize() + 24, w = 230;
         float y = 14;
+        // riadky natiahnute na vysku radaru (nad tlacidlami cielov)
+        const float step = jlimit (42.0f, 76.0f, ((float) getHeight() - 44.0f - 14.0f - 84.0f) / 5.0f);
         // kratke skratky, cely popis je pod "?" (Korgus Master) a v bublinke
         auto row = [&] (const String& name, const String& val, const String& unit, Colour c)
         {
             g.setColour (Colour (0xffdfe5ec)); g.setFont (FontOptions (14.0f)); g.drawText (name, Rectangle<float> (x, y + 10, 80, 18), Justification::centredLeft);
             g.setColour (c); g.setFont (FontOptions (26.0f)); g.drawText (val, Rectangle<float> (x + 70, y, w - 122, 34), Justification::centredRight);
             g.setColour (Colour (0xffb4bfcc)); g.setFont (FontOptions (12.0f)); g.drawText (unit, Rectangle<float> (x + w - 48, y + 13, 48, 14), Justification::centredLeft);
-            y += 42;
+            y += step;
         };
         auto f1 = [] (float v) { return v > -90 ? String (v, 1) : String::fromUTF8 ("–"); };
         const float T = fx.tgt();
@@ -3696,11 +3698,11 @@ private:
         // cas merania
         const int secs = fx.nBlocks.load() / 10;
         g.setColour (GCol::text); g.setFont (FontOptions (13.0f));
-        g.drawText (sk ("Meranie") + "  " + String (secs / 60) + ":" + String (secs % 60).paddedLeft ('0', 2), Rectangle<float> (x, y + 36, w, 16), Justification::centredLeft);
+        g.drawText (sk ("Meranie") + "  " + String (secs / 60) + ":" + String (secs % 60).paddedLeft ('0', 2), Rectangle<float> (x, y + 48, w, 16), Justification::centredLeft);
     }
     void paintBars (Graphics& g)
     {
-        const float x0 = (float) radarSize() + 270, top = 22, bot = 200;
+        const float x0 = (float) radarSize() + 270, top = 22, bot = jmax (200.0f, (float) getHeight() - 56.0f);   // na vysku radaru
         auto yOf = [&] (float db) { return jmap (jlimit (-60.0f, 0.0f, db), -60.0f, 0.0f, bot, top); };
         g.setFont (FontOptions (10.0f));
         for (float d : { 0.0f, -6.0f, -12.0f, -18.0f, -24.0f, -36.0f, -48.0f, -60.0f }) { g.setColour (Colour (0xffb4bfcc)); g.drawText (String ((int) d), Rectangle<float> (x0, yOf (d) - 6, 26, 12), Justification::centredRight); }
@@ -3724,7 +3726,7 @@ private:
     }
     void paintScope (Graphics& g)
     {
-        const float x0 = (float) radarSize() + 380, w = (float) getWidth() - x0 - 10, top = 10, h = 200;
+        const float x0 = (float) radarSize() + 380, w = (float) getWidth() - x0 - 10, top = 10, h = jmax (200.0f, (float) getHeight() - 52.0f);
         if (w < 80) return;
         const float cx = x0 + w * 0.5f, by = top + h - 8, R = jmin (w * 0.5f, h - 20);
         g.setColour (Colour (0xff10161e)); g.fillRoundedRectangle (Rectangle<float> (x0, top, w, h), 3.0f);
