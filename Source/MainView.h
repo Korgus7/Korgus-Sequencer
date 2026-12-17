@@ -158,6 +158,7 @@ private:
     std::unique_ptr<SongData> parseCurrent (const juce::var&);
     AudioBufPtr clipBuffer (const juce::String& id, double alpha, int semi);
     std::set<juce::String> stretchPending;
+    std::set<juce::String> bgLoading;   // zvuky, ktore sa prave nacitavaju na pozadi (start)
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override;

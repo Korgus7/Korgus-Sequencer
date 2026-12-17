@@ -2177,13 +2177,33 @@ void MainView::onReady()
         collect (lastSong);
         const auto last = dataDir.getChildFile ("lastsong.json");
         if (last.existsAsFile()) collect (juce::var (last.loadFileAsString()));
-        int k = 0;
+        // zvuky sa nacitaju na pozadi - piesen sa ukaze hned, klip zaznie, ked je nacitany
+        // (predtym sa kazda wavka cela dekodovala a prepocitala na frekvenciu karty este pred zobrazenim piesne)
+        std::vector<std::pair<juce::String, juce::File>> todo;
         for (const auto& id : ids)
+            if (store->peek (id) == nullptr) { const auto f = store->fileFor (id); if (f.existsAsFile()) todo.push_back ({ id, f }); }
+        if (! todo.empty())
         {
-            ++k;
-            if (store->peek (id) != nullptr) continue;
-            bootStatus (sk ("Načítavam zvuk ") + juce::String (k) + " / " + juce::String (ids.size()) + sk ("…"), -1);
-            store->get (id);
+            bootLog ("zvuky na pozadi: " + juce::String ((int) todo.size()));
+            juce::Component::SafePointer<MainView> sp (this);
+            auto* st = store.get();
+            for (const auto& t : todo) bgLoading.insert (t.first);
+            juce::Thread::launch ([sp, st, todo]
+            {
+                for (const auto& [id, f] : todo)
+                {
+                    auto b = st->decodeFile (f);
+                    juce::MessageManager::callAsync ([sp, id = id, b]
+                    {
+                        if (sp == nullptr) return;
+                        sp->bgLoading.erase (id);
+                        sp->store->putDecoded (id, b);
+                        const auto pk = sp->store->peaksFor (id);
+                        if (pk.isObject()) sp->emit ("audioPeaks", pk);
+                        if (! sp->booting && ! sp->lastSong.isVoid()) { const auto copy = sp->lastSong; sp->onSong (copy); }
+                    });
+                }
+            });
         }
     });
     step (sk ("Hotovo"), [this]
@@ -3156,6 +3176,7 @@ void MainView::onNeedPeaks (const juce::var& v)
     if (const auto* ids = v["ids"].getArray())
         for (const auto& id : *ids)
         {
+            if (bgLoading.count (id.toString()) > 0) continue;   // pride, ked sa dočíta na pozadi
             const auto pk = store->peaksFor (id.toString());
             if (pk.isObject()) emit ("audioPeaks", pk);
         }
@@ -4325,6 +4346,7 @@ AudioBufPtr MainView::clipBuffer (const juce::String& id, double alpha, int semi
 {
     const bool plain = std::abs (alpha - 1.0) < 1.0e-6 && semi == 0;
     if (booting) return plain ? store->peek (id) : nullptr;
+    if (bgLoading.count (id) > 0) return plain ? store->peek (id) : nullptr;   // nacitava sa na pozadi
     if (plain) return store->get (id);
     if (auto b = store->peekStretched (id, alpha, semi)) return b;
     const auto key = AudioStore::stretchKey (id, alpha, semi);

@@ -32,6 +32,9 @@ public:
     // nahlad suboru mimo skladu (najviac maxSec sekund, na frekvenciu zvukovky)
     AudioBufPtr decodePreview (const juce::File& f, double maxSec) { return decode (f, maxSec); }
     AudioBufPtr peek (const juce::String& id) const { auto it = cache.find (id); return it != cache.end() ? it->second : nullptr; }
+    // nacitanie na pozadi (start programu): decodeFile bezi v inom vlakne, putDecoded potom v hlavnom
+    AudioBufPtr decodeFile (const juce::File& f) { return decode (f); }
+    void putDecoded (const juce::String& id, AudioBufPtr b) { if (b != nullptr) cache[id] = b; peaks.erase (id); }
     juce::File fileFor (const juce::String& id);
     juce::var peaksFor (const juce::String& id);   // tvar vlny pre rozhranie
     // jemny tvar vlny pre zoom v editore klipu: n stlpcov (min / max) z useku t0 - t1 sekund
