@@ -1,5 +1,7 @@
 #include "PianoBank.h"
 #include <thread>
+#include <atomic>
+#include <vector>
 #include <mutex>
 #include <cstring>
 #if JUCE_WINDOWS
@@ -58,35 +60,53 @@ void PianoBank::load (int which)
     auto u32 = [p] (size_t at) { uint32_t v; std::memcpy (&v, p + at, 4); return v; };
     const uint32_t count = u32 (8);
     size_t hdr = 12, dataAt = 12 + (size_t) count * 6;
-    juce::OggVorbisAudioFormat ogg;
-    std::vector<Sample> loaded;
-    std::vector<int> layers;
-    loaded.reserve (count);
+    // zoznam vzoriek (nota, vrstva, miesto v baliku), potom rozbalenie naraz na vsetkych jadrach
+    struct Entry { int note, layer; size_t at, size; };
+    std::vector<Entry> idx; idx.reserve (count);
     for (uint32_t k = 0; k < count; ++k)
     {
         const int note = p[hdr], layer = p[hdr + 1];
         uint32_t sz; std::memcpy (&sz, p + hdr + 2, 4);
         hdr += 6;
         if (dataAt + sz > pack.getSize()) break;
-        auto* in = new juce::MemoryInputStream (p + dataAt, sz, false);
+        idx.push_back ({ note, layer, dataAt, sz });
         dataAt += sz;
-        std::unique_ptr<juce::AudioFormatReader> r (ogg.createReaderFor (in, true));
-        if (r == nullptr) continue;
-        Sample s;
-        s.root = note; s.rate = r->sampleRate; s.length = (int) r->lengthInSamples;
-        juce::AudioBuffer<float> buf (2, s.length);
-        r->read (&buf, 0, s.length, 0, true, true);
-        s.data.resize ((size_t) s.length * 2);
-        const float* L = buf.getReadPointer (0);
-        const float* R = buf.getReadPointer (r->numChannels > 1 ? 1 : 0);
-        for (int i = 0; i < s.length; ++i)
-        {
-            s.data[(size_t) i * 2]     = (int16_t) juce::jlimit (-32767.0f, 32767.0f, L[i] * 32767.0f);
-            s.data[(size_t) i * 2 + 1] = (int16_t) juce::jlimit (-32767.0f, 32767.0f, R[i] * 32767.0f);
-        }
-        loaded.push_back (std::move (s));
-        layers.push_back (layer);
     }
+    std::vector<Sample> slot (idx.size());
+    std::vector<char> ok (idx.size(), 0);
+    std::atomic<size_t> next { 0 };
+    auto work = [&]
+    {
+        juce::OggVorbisAudioFormat ogg;
+        for (size_t k; (k = next++) < idx.size();)
+        {
+            auto* in = new juce::MemoryInputStream (p + idx[k].at, idx[k].size, false);
+            std::unique_ptr<juce::AudioFormatReader> r (ogg.createReaderFor (in, true));
+            if (r == nullptr) continue;
+            Sample s;
+            s.root = idx[k].note; s.rate = r->sampleRate; s.length = (int) r->lengthInSamples;
+            juce::AudioBuffer<float> buf (2, s.length);
+            r->read (&buf, 0, s.length, 0, true, true);
+            s.data.resize ((size_t) s.length * 2);
+            const float* L = buf.getReadPointer (0);
+            const float* R = buf.getReadPointer (r->numChannels > 1 ? 1 : 0);
+            for (int i = 0; i < s.length; ++i)
+            {
+                s.data[(size_t) i * 2]     = (int16_t) juce::jlimit (-32767.0f, 32767.0f, L[i] * 32767.0f);
+                s.data[(size_t) i * 2 + 1] = (int16_t) juce::jlimit (-32767.0f, 32767.0f, R[i] * 32767.0f);
+            }
+            slot[k] = std::move (s); ok[k] = 1;
+        }
+    };
+    const int nThreads = juce::jlimit (1, 8, (int) std::thread::hardware_concurrency() - 1);
+    std::vector<std::thread> th;
+    for (int t = 1; t < nThreads; ++t) th.emplace_back (work);
+    work();
+    for (auto& t : th) t.join();
+    std::vector<Sample> loaded;
+    std::vector<int> layers;
+    loaded.reserve (idx.size());
+    for (size_t k = 0; k < idx.size(); ++k) if (ok[k]) { loaded.push_back (std::move (slot[k])); layers.push_back (idx[k].layer); }
     if (loaded.empty()) { isFailed = true; return; }
     samples = std::move (loaded);
     // kazdej note priradime najblizsiu vzorku v kazdej vrstve
