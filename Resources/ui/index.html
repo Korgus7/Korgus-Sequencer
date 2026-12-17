@@ -1065,6 +1065,7 @@ function setupNative(){
   const bgLoad=(t,p)=>{ let b=$('bgLoad'); if(!b){ b=document.createElement('div'); b.id='bgLoad'; b.innerHTML='<span class="sp"></span><span class="tx"></span><span class="bb"><i></i></span>'; document.body.appendChild(b); }
     if(!t){ b.classList.remove('on'); return; } b.querySelector('.tx').textContent=t; if(p>=0) b.querySelector('.bb i').style.width=Math.round(p*100)+'%'; b.classList.add('on'); clearTimeout(bgLoad.t); bgLoad.t=setTimeout(()=>b.classList.remove('on'),60000); };
   onNat('boot',e=>{ $('bootTxt').textContent=e.text; if(e.p>=0) $('bootBar').style.width=Math.round(e.p*100)+'%'; if(bootOver) bgLoad(e.text,e.p); });
+  onNat('bootShow',()=>{ $('bootBar').style.width='100%'; $('boot').classList.add('done'); });
   onNat('bootDone',()=>{ setTimeout(()=>{ try{ mpcSyncSend(); mpcPadSync(); }catch(e){} },800); bootOver=true; $('bootBar').style.width='100%'; setTimeout(()=>$('boot').classList.add('done'),150); let t=null; try{ t=localStorage.getItem('korgus.tour1'); }catch(e){} if(!t) setTimeout(()=>tourStart(0),1200); });
   setTimeout(()=>$('boot').classList.add('done'),120000);
   onNat('lastSong',e=>{ try{ const t=e.text; if(t===JSON.stringify(song)) return; const s=normalize(JSON.parse(t));

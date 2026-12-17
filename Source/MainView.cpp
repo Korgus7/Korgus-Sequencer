@@ -2178,36 +2178,11 @@ void MainView::onReady()
         const auto last = dataDir.getChildFile ("lastsong.json");
         if (last.existsAsFile()) collect (juce::var (last.loadFileAsString()));
         // zvuky sa nacitaju na pozadi - piesen sa ukaze hned, klip zaznie, ked je nacitany
-        // (predtym sa kazda wavka cela dekodovala a prepocitala na frekvenciu karty este pred zobrazenim piesne)
-        std::vector<std::pair<juce::String, juce::File>> todo;
-        for (const auto& id : ids)
-            if (store->peek (id) == nullptr) { const auto f = store->fileFor (id); if (f.existsAsFile()) todo.push_back ({ id, f }); }
-        if (! todo.empty())
-        {
-            bootLog ("zvuky na pozadi: " + juce::String ((int) todo.size()));
-            juce::Component::SafePointer<MainView> sp (this);
-            auto* st = store.get();
-            for (const auto& t : todo) bgLoading.insert (t.first);
-            juce::Thread::launch ([sp, st, todo]
-            {
-                for (const auto& [id, f] : todo)
-                {
-                    auto b = st->decodeFile (f);
-                    juce::MessageManager::callAsync ([sp, id = id, b]
-                    {
-                        if (sp == nullptr) return;
-                        sp->bgLoading.erase (id);
-                        sp->store->putDecoded (id, b);
-                        const auto pk = sp->store->peaksFor (id);
-                        if (pk.isObject()) sp->emit ("audioPeaks", pk);
-                        if (! sp->booting && ! sp->lastSong.isVoid()) { const auto copy = sp->lastSong; sp->onSong (copy); }
-                    });
-                }
-            });
-        }
+        bgLoad (ids);
     });
     step (sk ("Hotovo"), [this]
     {
+        emit ("bootShow", obj());   // rozhranie skryje uvodnu obrazovku hned, zvukova karta sa este dokoncuje
         finishAudioInit();
         booting = false;
         restoringPlugins = ! sessionApplied && pendingSession.isObject();
@@ -3171,8 +3146,44 @@ void MainView::finishImport (const juce::File& f, const juce::String& track, dou
     });
 }
 
+// nacitanie zvukov na pozadi (start, obrazky vln): hlavne vlakno nečaká na dekodovanie a prepocet frekvencie
+void MainView::bgLoad (const juce::StringArray& ids)
+{
+    std::vector<std::pair<juce::String, juce::File>> todo;
+    for (const auto& id : ids)
+        if (store->peek (id) == nullptr && bgLoading.count (id) == 0) { const auto f = store->fileFor (id); if (f.existsAsFile()) todo.push_back ({ id, f }); }
+    if (todo.empty()) return;
+    bootLog ("zvuky na pozadi: " + juce::String ((int) todo.size()));
+    juce::Component::SafePointer<MainView> sp (this);
+    auto* st = store.get();
+    for (const auto& t : todo) bgLoading.insert (t.first);
+    juce::Thread::launch ([sp, st, todo]
+    {
+        for (const auto& [id, f] : todo)
+        {
+            auto b = st->decodeFile (f);
+            juce::MessageManager::callAsync ([sp, id = id, b]
+            {
+                if (sp == nullptr) return;
+                sp->bgLoading.erase (id);
+                sp->store->putDecoded (id, b);
+                const auto pk = sp->store->peaksFor (id);
+                if (pk.isObject()) sp->emit ("audioPeaks", pk);
+                if (! sp->booting && ! sp->lastSong.isVoid()) { const auto copy = sp->lastSong; sp->onSong (copy); }
+            });
+        }
+    });
+}
+
 void MainView::onNeedPeaks (const juce::var& v)
 {
+    // este nenacitane zvuky (napr. hned po starte) sa nacitaju na pozadi a obrazok vlny pride potom
+    {
+        juce::StringArray miss;
+        if (const auto* ids = v["ids"].getArray())
+            for (const auto& id : *ids) if (store->peek (id.toString()) == nullptr) miss.add (id.toString());
+        bgLoad (miss);
+    }
     if (const auto* ids = v["ids"].getArray())
         for (const auto& id : *ids)
         {

@@ -118,6 +118,7 @@ private:
     void watchPlugin (const juce::String& track, int which, juce::AudioProcessor* p);
     void unwatchPlugin (const juce::String& track, int which);
     void onMoveFx (const juce::var& v);
+    void bgLoad (const juce::StringArray& ids);
     std::map<juce::String, std::unique_ptr<ParamWatch>> watches;
     std::atomic<bool> autoRecOn { false };
     void runBootStep();
