@@ -116,7 +116,7 @@ struct Spectrum
 namespace GCol
 {
     const Colour bg (0xff0e131b), panel (0xff151c27), grid (0xff1e2938), steel (0xff2d4362), text (0xffc9d2dc),
-                 dim (0xff8a96a6), gold (0xffc9a35a), line (0xff8fb3d9), green (0xff7fb38a);
+                 dim (0xff9aa6b6), gold (0xffffc04d), line (0xff6fb8ff), green (0xff5fd38d);   // jasnejsie farby grafov (ako FabFilter)
 }
 
 //==============================================================================

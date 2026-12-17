@@ -747,7 +747,8 @@ void Engine::mixClips (const TrackData& td, juce::AudioBuffer<float>& dst, doubl
         {
             // nabeh a dobeh klipu
             const double fiS = c.fi * sampleRate, foS = c.fo * sampleRate;
-            const double eI = std::pow (4.0, -c.fic), eO = std::pow (4.0, -c.foc);   // tvar krivky (ako fadeG v UI)
+            const double eI = std::pow (4.0, -c.fic), eO = std::pow (4.0, -c.foc);
+            const double edgeS = juce::jmax (1.0, 0.002 * sampleRate);   // tvar krivky (ako fadeG v UI)
             float* oL = dst.getWritePointer (0) + off + a;
             float* oR = dst.getWritePointer (1) + off + a;
             for (int i = 0; i < cnt; ++i)
@@ -756,6 +757,7 @@ void Engine::mixClips (const TrackData& td, juce::AudioBuffer<float>& dst, doubl
                 double g = c.gain;
                 if (fiS > 0 && t < fiS) { const double u = juce::jmax (0.0, t / fiS); g *= c.xfi ? std::sin (u * juce::MathConstants<double>::halfPi) : (c.fic != 0 ? std::pow (u, eI) : u); }
                 if (foS > 0 && t > durS - foS) { const double u = juce::jmax (0.0, (durS - t) / foS); g *= c.xfo ? std::sin (u * juce::MathConstants<double>::halfPi) : (c.foc != 0 ? std::pow (u, eO) : u); }
+                if (t < edgeS) g *= t / edgeS; else if (t > durS - edgeS) g *= juce::jmax (0.0, (durS - t) / edgeS);   // 2 ms na okrajoch: rez bez lupnutia
                 oL[i] += l[i] * (float) g;
                 oR[i] += r[i] * (float) g;
             }
