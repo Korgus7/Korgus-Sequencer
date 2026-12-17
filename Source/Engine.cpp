@@ -407,6 +407,18 @@ void Engine::setTrackFx (int slot, int index, std::unique_ptr<juce::AudioPluginI
     if (old != nullptr) old->releaseResources();
 }
 
+void Engine::moveTrackFx (int slot, int from, int to)
+{
+    if (! juce::isPositiveAndBelow (from, numFx) || ! juce::isPositiveAndBelow (to, numFx) || from == to) return;
+    const juce::ScopedLock sl (slotLock);
+    if (! juce::isPositiveAndBelow (slot, (int) slots.size())) return;
+    auto& f = slots[(size_t) slot]->fx;
+    auto moved = std::move (f[(size_t) from]);
+    if (from < to) for (int k = from; k < to; ++k) f[(size_t) k] = std::move (f[(size_t) k + 1]);
+    else           for (int k = from; k > to; --k) f[(size_t) k] = std::move (f[(size_t) k - 1]);
+    f[(size_t) to] = std::move (moved);
+}
+
 void Engine::setTrackMidiFx (int slot, std::unique_ptr<juce::AudioPluginInstance> p)
 {
     if (p != nullptr) p->setPlayHead (&head);

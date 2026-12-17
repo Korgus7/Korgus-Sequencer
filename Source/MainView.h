@@ -117,6 +117,7 @@ private:
     void paramTouched (const juce::String& track, int which, int index, float v, int kind);
     void watchPlugin (const juce::String& track, int which, juce::AudioProcessor* p);
     void unwatchPlugin (const juce::String& track, int which);
+    void onMoveFx (const juce::var& v);
     std::map<juce::String, std::unique_ptr<ParamWatch>> watches;
     std::atomic<bool> autoRecOn { false };
     void runBootStep();

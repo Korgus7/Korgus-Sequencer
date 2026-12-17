@@ -208,6 +208,7 @@ public:
     static constexpr int numFx = 4;
     void setTrackFx (int slot, int index, std::unique_ptr<juce::AudioPluginInstance>);
     juce::AudioPluginInstance* getFx (int slot, int index);
+    void moveTrackFx (int slot, int from, int to);   // zmena poradia efektov (instancie aj s nastavenim)
     void notifyNewSong();     // nova / nacitana pieseň: efekty zabudnu naucene (Korgus Master)
     void setTrackMidiFx (int slot, std::unique_ptr<juce::AudioPluginInstance> p);   // arpeggiator pred nastrojom
     // referencna piesen (A/B): pri zapnuti a prehravani znie namiesto mixu

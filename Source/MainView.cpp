@@ -756,6 +756,7 @@ juce::WebBrowserComponent::Options MainView::makeOptions()
         .withEventListener ("kbdState",    [this] (const juce::var& v) { onKbdState (v); })
         .withEventListener ("selTrack",    [this] (const juce::var& v) { onSelTrack (v); })
         .withEventListener ("trackFx",     [this] (const juce::var& v) { onTrackFx (v); })
+        .withEventListener ("moveFx",      [this] (const juce::var& v) { onMoveFx (v); })
         .withEventListener ("fxMove",      [this] (const juce::var& v) { onFxMove (v); })
         .withEventListener ("aiContinue",  [this] (const juce::var& v) { onAiContinue (v); })
         .withEventListener ("aiCancel",    [this] (const juce::var&) { aiCancel = true; })
@@ -1706,6 +1707,30 @@ void MainView::onTrackFx (const juce::var& v)
                 onOpenFx (v);
             return;
         }
+}
+
+// poradie efektov stopy: efekt z miesta from sa presunie na miesto to (ostatne sa posunu), nastavenia zostanu
+void MainView::onMoveFx (const juce::var& v)
+{
+    const auto trackId = v["track"].toString();
+    const int from = (int) v.getProperty ("from", -1), to = (int) v.getProperty ("to", -1);
+    if (trackId.isEmpty() || ! juce::isPositiveAndBelow (from, Engine::numFx) || ! juce::isPositiveAndBelow (to, Engine::numFx) || from == to) return;
+    const int slot = engine.getOrCreateSlot (trackId);
+    for (int k = 0; k < Engine::numFx; ++k) { pluginWindows.erase (trackId + "#fx" + juce::String (k)); unwatchPlugin (trackId, k + 1); }
+    engine.moveTrackFx (slot, from, to);
+    // popisy efektov v rovnakom poradi
+    std::array<std::optional<juce::PluginDescription>, Engine::numFx> d;
+    auto& m = fxDesc[trackId];
+    for (int k = 0; k < Engine::numFx; ++k) if (auto it = m.find (k); it != m.end()) d[(size_t) k] = it->second;
+    auto moved = d[(size_t) from];
+    if (from < to) for (int k = from; k < to; ++k) d[(size_t) k] = d[(size_t) k + 1];
+    else           for (int k = from; k > to; --k) d[(size_t) k] = d[(size_t) k - 1];
+    d[(size_t) to] = moved;
+    m.clear();
+    for (int k = 0; k < Engine::numFx; ++k) if (d[(size_t) k]) m[k] = *d[(size_t) k];
+    for (int k = 0; k < Engine::numFx; ++k) if (auto* p = engine.getFx (slot, k)) watchPlugin (trackId, k + 1, p);
+    sendTrackPlugins();
+    saveSession();
 }
 
 // AI „Pokracuj v mojej melodii“: model (256 MB) sa stiahne pri prvom pouziti z Korgus-Download, vypocet bezi na pozadi
