@@ -269,6 +269,7 @@ std::unique_ptr<SongData> parseSong (const juce::var& v, const std::function<int
                         // klip s povodnym tempom sa prisposobi tempu piesne (bez zmeny vysky tonu)
                         const double bpm = (double) p.getProperty ("bpm", 0.0);
                         double alpha = bpm > 0 ? bpm / sd->tempo : 1.0;
+                        alpha *= juce::jlimit (0.25, 4.0, (double) p.getProperty ("str", 1.0));   // rucne natiahnutie klipu
                         if (std::abs (alpha - 1.0) < 0.002 || alpha < 0.25 || alpha > 4.0) alpha = 1.0;
                         alpha = std::round (alpha * 10000.0) / 10000.0;
                         c.off = juce::jmax (0.0, (double) p.getProperty ("off", 0.0)) * alpha;
