@@ -1543,7 +1543,8 @@ const clipSecW=p=>zoomA/barDur();   // px na sekundu piesne
 // tvar nabehu / stisenia: c = -1 (pomaly, exponencialne) .. 0 (rovno) .. +1 (rychlo, logaritmicky); xf = sinus (prelinanie)
 function fadeG(u,c,xf){ u=clamp(u,0,1); if(xf) return Math.sin(u*Math.PI/2); return c?Math.pow(u,Math.pow(4,-c)):u; }
 function clipFxHandles(p,x0,y0,w,h){ const pw=clipSecW(p), fi=Math.min(w,(p.fi||0)*pw), fo=Math.min(w,(p.fo||0)*pw), hh=(h||30)-2;
-  return {fi:x0+Math.max(fi,11), fo:x0+w-Math.max(fo,11), g:x0+w/2, y:y0+1,
+  const hfi=x0+Math.max(fi,11), hfo=x0+w-Math.max(fo,11), g=x0+w/2;
+  return {fi:hfi, fo:hfo, g, y:y0+1, gy:(Math.abs(hfi-g)<9||Math.abs(hfo-g)<9)?y0+12:y0+1,
     // druha uchytka = tvar krivky (v strede nabehu, na krivke)
     ci:fi>=14?{x:x0+fi/2,y:y0+1+hh*(1-fadeG(.5,p.fic||0,p.xfi))}:null,
     co:fo>=14?{x:x0+w-fo/2,y:y0+1+hh*(1-fadeG(.5,p.foc||0,p.xfo))}:null}; }
@@ -1561,7 +1562,7 @@ function drawClipFx(c,p,x0,y0,w,h,sel){
   if(Math.abs(g-1)>.005){ const yy=y0+h/2-(h/2-2)*Math.min(1,g/2)*1; c.fillStyle='#e4e9ef'; c.font='9px Tahoma,Arial,sans-serif';
     c.fillText((g>0?(20*Math.log10(g)).toFixed(1):'−∞')+' dB',x0+w/2+6,y0+14); }
   if(sel||clipHover===p.id){ const H=clipFxHandles(p,x0,y0,w,h); c.fillStyle='#e4e9ef';
-    c.fillRect(H.fi-3,H.y,6,6); c.fillRect(H.fo-3,H.y,6,6); c.fillStyle='#9ccf8a'; c.fillRect(H.g-3,H.y,6,6);
+    c.fillRect(H.fi-3,H.y,6,6); c.fillRect(H.fo-3,H.y,6,6); c.fillStyle='#9ccf8a'; c.fillRect(H.g-3,H.gy,6,6); c.fillStyle='#e4e9ef'; c.fillRect(H.fi-3,H.y,6,6); c.fillRect(H.fo-3,H.y,6,6);
     // uchytky tvaru krivky (kruzky na krivke)
     [H.ci,H.co].forEach(q=>{ if(!q) return; c.beginPath(); c.arc(q.x,q.y,3.5,0,Math.PI*2); c.fillStyle='#e4e9ef'; c.fill(); c.strokeStyle='#2d4362'; c.stroke(); }); }
   if(p.semi&&w>40){ c.fillStyle='#e4e9ef'; c.font='bold 9px Tahoma,Arial,sans-serif'; c.fillText((p.semi>0?'+':'')+p.semi+' st',x0+w-28,y0+h-4); }
@@ -3323,7 +3324,8 @@ arrCv.addEventListener('mousedown',e=>{
   if(p&&NATIVE&&tr.type==='audio'&&p.len*bw>=24){ const x0=p.start*bw+1, w=p.len*bw-1, y0=rowY(ti)+3, H=clipFxHandles(p,x0,y0,w,rowH(ti)-7);
     { const ct=H.ci&&Math.hypot(x-H.ci.x,y-H.ci.y)<=6?'fiCurve':H.co&&Math.hypot(x-H.co.x,y-H.co.y)<=6?'foCurve':null;
       if(ct){ pushUndo(); selParts.clear(); selParts.add(p.id); drag={src:'arr',type:ct,p,tr,x0:x,y0:y,c0:ct==='fiCurve'?(p.xfi?.4:(p.fic||0)):(p.xfo?.4:(p.foc||0))}; drawArrange(); return; } }
-    if(y>=y0&&y<=y0+9){ let t=null; if(Math.abs(x-H.g)<=5) t='cgain'; else if(Math.abs(x-H.fi)<=5) t='fadeIn'; else if(Math.abs(x-H.fo)<=5) t='fadeOut';
+    if(y>=y0&&y<=y0+20){ let t=null; const top=y<=y0+9;
+      if(top&&Math.abs(x-H.fi)<=5&&(H.gy>H.y||Math.abs(x-H.g)>2)) t='fadeIn'; else if(top&&Math.abs(x-H.fo)<=5&&(H.gy>H.y||Math.abs(x-H.g)>2)) t='fadeOut'; else if(Math.abs(x-H.g)<=5&&Math.abs(y-H.gy-3)<=6) t='cgain'; else if(top&&Math.abs(x-H.fi)<=5) t='fadeIn'; else if(top&&Math.abs(x-H.fo)<=5) t='fadeOut';
       if(t){ pushUndo(); selParts.clear(); selParts.add(p.id); drag={src:'arr',type:t,p,tr,x0:x,y0:y,fi0:p.fi||0,fo0:p.fo||0,g0:p.gain==null?1:p.gain}; drawArrange(); return; } } }
   pushUndo();
   if(p){
@@ -3836,7 +3838,8 @@ function partsPaste(at){
   partClip.items.forEach(it=>{
     const tr=song.tracks.find(t=>t.id===it.trId)||song.tracks[it.ti]; if(!tr||tr.type!==partKind(it.part)) return;
     const cp=JSON.parse(JSON.stringify(it.part)); cp.id=uid(); cp.start=at+it.rel; delete cp.share;
-    if(cp.start+cp.len>song.bars){ if(cp.start>=song.bars) return; cp.len=song.bars-cp.start; }
+    if(cp.start+cp.len>song.bars) song.bars=Math.min(256,Math.ceil(cp.start+cp.len)+8);
+    if(cp.start>=song.bars) return; if(cp.start+cp.len>song.bars) partSetLen(tr,cp,song.bars-cp.start);
     tr.parts.push(cp); selParts.add(cp.id);
   });
   dropNoop(); drawArrange(); save(); return true;
@@ -4053,15 +4056,20 @@ function aedDraw(){
   const HS=8, gx=(G.x0+G.x1)/2, gy=y0+2+(1-clamp((aedDb(g)+40)/52,0,1))*(h-HS-4);
   c.fillStyle='#e4e9ef'; c.fillRect(Math.max(G.x0,fiX-HS/2),y0+2,HS,HS); c.fillRect(Math.min(G.x1-HS,foX-HS/2),y0+2,HS,HS);
   c.fillStyle='#9ccf8a'; c.fillRect(gx-HS/2,gy,HS,HS);
+  // uchytky tvaru krivky (kruzok v strede nabehu / stisenia, na krivke)
+  const cY=(cv,xf)=>y0+1+(h-2)*(1-fadeG(.5,cv,xf)), aci=p.fi>0&&fiX-G.x0>=16?{x:(G.x0+fiX)/2,y:cY(p.fic||0,p.xfi)}:null, aco=p.fo>0&&G.x1-foX>=16?{x:(G.x1+foX)/2,y:cY(p.foc||0,p.xfo)}:null;
+  [aci,aco].forEach(q=>{ if(!q) return; c.beginPath(); c.arc(q.x,q.y,4.5,0,Math.PI*2); c.fillStyle='#e4e9ef'; c.fill(); c.strokeStyle='#2d4362'; c.stroke(); });
   c.fillStyle='#9ccf8a'; c.fillText(g>0?aedDb(g).toFixed(1)+' dB':'−∞',gx+HS,gy+HS/2);
   // okraje klipu (orezanie)
   c.fillStyle='#c9a35a'; for(const x of [G.x0,G.x1-2]){ c.fillRect(x,y0,2,h); } c.fillRect(G.x0,mid-12,6,24); c.fillRect(G.x1-6,mid-12,6,24);
   c.textBaseline='alphabetic';
-  aed.geo={x0:G.x0,x1:G.x1,fiX:Math.max(G.x0+HS/2,fiX),foX:Math.min(G.x1-HS/2,foX),gx,gy,HS,y0,H};
+  aed.geo={x0:G.x0,x1:G.x1,fiX:Math.max(G.x0+HS/2,fiX),foX:Math.min(G.x1-HS/2,foX),gx,gy,HS,y0,H,ci:aci,co:aco};
   const ph=$('audPH'); if(ph) ph.style.height=H+'px'; natPH();
 }
 function aedHit(e){ const cv=$('aeWrap'), r=cv.getBoundingClientRect(), x=e.clientX-r.left, y=e.clientY-r.top, g=aed&&aed.geo; if(!g) return {x,y,t:null,cur:''};
   const top=y>=g.y0&&y<=g.y0+g.HS+4;
+  if(g.ci&&Math.hypot(x-g.ci.x,y-g.ci.y)<=7) return {x,y,t:'fic',cur:'ns-resize'};
+  if(g.co&&Math.hypot(x-g.co.x,y-g.co.y)<=7) return {x,y,t:'foc',cur:'ns-resize'};
   if(top&&Math.abs(x-g.fiX)<=6) return {x,y,t:'fi',cur:'ew-resize'};
   if(top&&Math.abs(x-g.foX)<=6) return {x,y,t:'fo',cur:'ew-resize'};
   if(Math.abs(x-g.gx)<=6&&y>=g.gy-3&&y<=g.gy+g.HS+3) return {x,y,t:'gain',cur:'ns-resize'};
@@ -4070,13 +4078,15 @@ function aedHit(e){ const cv=$('aeWrap'), r=cv.getBoundingClientRect(), x=e.clie
   return {x,y,t:'sel',cur:'text'}; }
 function aedDown(e){
   if(e.button!==0) return; const r=aedGet(); if(!r) return; e.preventDefault(); const {tr,p}=r, h=aedHit(e), G=aedGeo(p);
-  const d={t:h.t,x0:h.x,y0:h.y,fi0:p.fi||0,fo0:p.fo||0,g0:p.gain==null?1:p.gain,s0:p.start,off0:p.off,dur0:p.dur,moved:false,undo:false};
+  const d={t:h.t,c0:h.t==='fic'?(p.xfi?.4:(p.fic||0)):(p.xfo?.4:(p.foc||0)),x0:h.x,y0:h.y,fi0:p.fi||0,fo0:p.fo||0,g0:p.gain==null?1:p.gain,s0:p.start,off0:p.off,dur0:p.dur,moved:false,undo:false};
   aed.drag=d;
   const mv=ev=>{ const cv=$('aeWrap'); if(!cv||!aed||aed.drag!==d) return; const rc=cv.getBoundingClientRect(), x=ev.clientX-rc.left, y=ev.clientY-rc.top;
     if(!d.moved&&Math.abs(x-d.x0)<3&&Math.abs(y-d.y0)<3) return; d.moved=true;
     if(!d.undo&&d.t!=='sel'){ pushUndo(); d.undo=true; }
     const dt=(x-d.x0)/aed.pps, maxS=p.len*barDur();
-    if(d.t==='fi'){ p.fi=Math.round(clamp(d.fi0+dt*G.k,0,Math.max(0,maxS-(p.fo||0)))*1000)/1000; delete p.xfi; }
+    if(d.t==='fic'||d.t==='foc'){ let v=clamp(d.c0-(y-d.y0)/50,-1,1); if(Math.abs(v)<.06) v=0; v=Math.round(v*100)/100;
+      if(d.t==='fic'){ delete p.xfi; if(v) p.fic=v; else delete p.fic; } else { delete p.xfo; if(v) p.foc=v; else delete p.foc; } }
+    else if(d.t==='fi'){ p.fi=Math.round(clamp(d.fi0+dt*G.k,0,Math.max(0,maxS-(p.fo||0)))*1000)/1000; delete p.xfi; }
     else if(d.t==='fo'){ p.fo=Math.round(clamp(d.fo0-dt*G.k,0,Math.max(0,maxS-(p.fi||0)))*1000)/1000; delete p.xfo; }
     else if(d.t==='gain'){ let db=clamp(aedDb(d.g0)-(y-d.y0)*0.25,-40,12); if(Math.abs(db)<.3) db=0; p.gain=db<=-40?0:Math.round(Math.pow(10,db/20)*1000)/1000; }
     else if(d.t==='trimR'){ const minDur=G.bd/SPB, full=aedFull(p); p.dur=clamp(d.dur0+dt,minDur,Math.max(minDur,full-p.off)); if(!ev.shiftKey){ const st=Math.round(G.t2st(p.off+p.dur)); p.dur=clamp(G.st2t(st)-p.off,minDur,Math.max(minDur,full-p.off)); } p.len=p.dur/G.bd; }
