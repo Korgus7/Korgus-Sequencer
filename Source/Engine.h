@@ -29,6 +29,7 @@ struct ClipEv
     double off = 0;       // posun v subore (s)
     double dur = 0;       // dlzka (s)
     double fi = 0, fo = 0; // nabeh / dobeh (s)
+    double fic = 0, foc = 0; // tvar nabehu / dobehu: -1 pomaly .. 0 rovno .. +1 rychlo
     bool xfi = false, xfo = false;   // automaticke prelinanie s inym klipom (krivka s rovnakym vykonom)
     float gain = 1;
     AudioBufPtr buf;

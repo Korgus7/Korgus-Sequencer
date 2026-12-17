@@ -276,6 +276,7 @@ std::unique_ptr<SongData> parseSong (const juce::var& v, const std::function<int
                         c.fi = juce::jmax (0.0, (double) p.getProperty ("fi", 0.0));
                         c.fo = juce::jmax (0.0, (double) p.getProperty ("fo", 0.0));
                         c.xfi = (bool) p.getProperty ("xfi", false); c.xfo = (bool) p.getProperty ("xfo", false);
+                        c.fic = juce::jlimit (-1.0, 1.0, (double) p.getProperty ("fic", 0.0)); c.foc = juce::jlimit (-1.0, 1.0, (double) p.getProperty ("foc", 0.0));
                         c.gain = (float) (double) p.getProperty ("gain", 1.0);
                         c.buf = clipFor (p["aid"].toString(), alpha, juce::jlimit (-24, 24, (int) p.getProperty ("semi", 0)));
                         if (c.buf != nullptr && c.dur > 0) td.clips.push_back (c);
